@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent">#5B4BDB</color>
+    <color name="accent_soft">#ECE9FF</color>
+    <color name="gold">#E8A317</color>
+    <color name="gold_soft">#FFF4DC</color>
+    <color name="top_bar">#FFFFFF</color>
+    <color name="on_top_bar">#1F1F1F</color>
+    <color name="bg">#F6F5FA</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text_primary">#1F1F24</color>
+    <color name="text_secondary">#7A7A85</color>
+    <color name="icon">#6E6E78</color>
+    <color name="divider">#E6E4EE</color>
+    <color name="nav_bg">#FFFFFF</color>
+    <color name="nav_item">#9A9AA5</color>
+    <color name="error">#E53935</color>
+    <color name="graph_bg">#FBFAFF</color>
+    <color name="graph_edge">#33000000</color>
+</resources>

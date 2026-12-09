@@ -1,0 +1,108 @@
+package app.potentialunleash;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.ImageDecoder;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+import android.util.Size;
+import android.widget.ImageView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** 圖片：匯入時縮小成最長邊 1600px 的 JPG（省空間、備份快），顯示時在背景載入。 */
+final class ImageUtil {
+
+    private static final int MAX_SIDE = 1600;
+    private static final ExecutorService worker = Executors.newFixedThreadPool(2);
+    private static final Handler main = new Handler(Looper.getMainLooper());
+    private static final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
+    };
+
+    private ImageUtil() {}
+
+    static File dir(Context ctx) {
+        File d = new File(ctx.getFilesDir(), "images");
+        if (!d.exists()) //noinspection ResultOfMethodCallIgnored
+            d.mkdirs();
+        return d;
+    }
+
+    static File file(Context ctx, String name) { return new File(dir(ctx), name); }
+
+    /** 把相簿／分享進來的圖片複製一份到 App 裡，回傳檔名；失敗回傳 null（請在背景執行緒呼叫） */
+    static String importImage(Context ctx, Uri uri) {
+        try {
+            ImageDecoder.Source src = ImageDecoder.createSource(ctx.getContentResolver(), uri);
+            Bitmap bmp = ImageDecoder.decodeBitmap(src, (decoder, info, s) -> {
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                Size size = info.getSize();
+                int w = size.getWidth(), h = size.getHeight();
+                int longest = Math.max(w, h);
+                if (longest > MAX_SIDE) {
+                    float k = MAX_SIDE / (float) longest;
+                    decoder.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+                }
+            });
+            String name = UUID.randomUUID().toString() + ".jpg";
+            try (OutputStream out = new FileOutputStream(file(ctx, name))) {
+                bmp.compress(Bitmap.CompressFormat.JPEG, 85, out);
+            }
+            bmp.recycle();
+            return name;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static void deleteImage(Context ctx, String name) {
+        cache.remove(name + "@small");
+        cache.remove(name + "@large");
+        //noinspection ResultOfMethodCallIgnored
+        file(ctx, name).delete();
+    }
+
+    /** 在背景載入圖片到 ImageView；maxPx 是顯示需要的大約尺寸 */
+    static void load(ImageView view, String name, int maxPx) {
+        String key = name + (maxPx <= 600 ? "@small" : "@large");
+        view.setTag(R.id.tag_image, key);
+        Bitmap hit = cache.get(key);
+        if (hit != null) {
+            view.setImageBitmap(hit);
+            return;
+        }
+        view.setImageDrawable(null);
+        Context ctx = view.getContext().getApplicationContext();
+        int target = maxPx <= 600 ? 600 : 2048;
+        worker.execute(() -> {
+            Bitmap b = decode(file(ctx, name), target);
+            if (b == null) return;
+            cache.put(key, b);
+            main.post(() -> {
+                if (key.equals(view.getTag(R.id.tag_image))) view.setImageBitmap(b);
+            });
+        });
+    }
+
+    private static Bitmap decode(File f, int target) {
+        if (!f.exists()) return null;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+        int sample = 1;
+        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= target) sample *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = sample;
+        return BitmapFactory.decodeFile(f.getAbsolutePath(), o2);
+    }
+}

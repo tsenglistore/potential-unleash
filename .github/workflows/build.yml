@@ -1,0 +1,77 @@
+name: 編譯 APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: 編譯
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: 顯示錯誤摘要
+        if: failure()
+        shell: bash
+        run: |
+          msg=$( (grep -n -E 'error:|e: |What went wrong|Could not|Exception|> ' build.log | grep -v -E '^\S*\s+at ' | head -40) | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=build-log::${msg}"
+
+      # 把編譯結果（成功的 APK 或失敗的紀錄）放到 build-output 分支，方便檢查
+      - name: 保存編譯結果
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p /tmp/out
+          cp build.log /tmp/out/build.log || true
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk /tmp/out/PotentialUnleash.apk
+            echo "success" > /tmp/out/status.txt
+          else
+            echo "failure" > /tmp/out/status.txt
+          fi
+          echo "${GITHUB_SHA}" > /tmp/out/commit.txt
+          cd /tmp/out
+          git init -q -b build-output
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "build ${GITHUB_RUN_NUMBER} for ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" build-output
+
+      - name: 重新命名
+        run: cp app/build/outputs/apk/release/app-release.apk PotentialUnleash.apk
+
+      - name: 發佈 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: 潛能解放 v1.0.${{ github.run_number }}
+          body: |
+            下載下面的 **PotentialUnleash.apk**，在 Android 10 以上的手機開啟安裝。
+            新版可以直接覆蓋舊版安裝，資料不會不見。
+
+            變更：${{ github.event.head_commit.message }}
+          files: PotentialUnleash.apk
+          make_latest: true

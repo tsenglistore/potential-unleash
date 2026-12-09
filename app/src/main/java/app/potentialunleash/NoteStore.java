@@ -1,0 +1,424 @@
+package app.potentialunleash;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 所有筆記與「我是誰」都存在手機的 files/notes.json。
+ * 刪除的筆記會留下「刪除紀錄」，雲端同步時才知道另一邊也要刪。
+ */
+final class NoteStore {
+
+    private static final String FILE = "notes.json";
+    static final Pattern TAG = Pattern.compile("#([\\p{L}\\p{N}_\\-]+)");
+    static final Pattern LINK = Pattern.compile("\\[\\[([^\\[\\]\\n]+)\\]\\]");
+    private static final Pattern URL = Pattern.compile("https?://\\S+");
+
+    private static final Object lock = new Object();
+    private static List<Note> notes;
+    private static String whoami = "";
+    private static long whoamiUpdated;
+    private static final Map<String, Long> deleted = new HashMap<>();
+
+    private static final Handler main = new Handler(Looper.getMainLooper());
+    private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+
+    private NoteStore() {}
+
+    // ------------------------------------------------------------------ 讀取
+
+    private static void ensureLoaded(Context ctx) {
+        if (notes != null) return;
+        notes = new ArrayList<>();
+        File f = new File(ctx.getFilesDir(), FILE);
+        if (!f.exists()) return;
+        try {
+            readState(new JSONObject(new String(readAll(new FileInputStream(f)), StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            // 檔案壞掉時保留一份，避免被空資料覆蓋
+            //noinspection ResultOfMethodCallIgnored
+            f.renameTo(new File(ctx.getFilesDir(), "notes.broken." + System.currentTimeMillis() + ".json"));
+        }
+    }
+
+    private static void readState(JSONObject o) {
+        notes.clear();
+        deleted.clear();
+        JSONArray arr = o.optJSONArray("notes");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject n = arr.optJSONObject(i);
+                if (n != null) notes.add(Note.fromJson(n));
+            }
+        }
+        JSONObject w = o.optJSONObject("whoami");
+        if (w != null) {
+            whoami = w.optString("text", "");
+            whoamiUpdated = w.optLong("updated", 0);
+        }
+        JSONObject d = o.optJSONObject("deleted");
+        if (d != null) {
+            Iterator<String> it = d.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                deleted.put(k, d.optLong(k, 0));
+            }
+        }
+    }
+
+    /** 全部筆記（最近修改的在前） */
+    static List<Note> all(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<Note> out = new ArrayList<>();
+            for (Note n : notes) out.add(n.copy());
+            Collections.sort(out, (a, b) -> Long.compare(b.updated, a.updated));
+            return out;
+        }
+    }
+
+    static Note get(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Note n : notes) if (n.id.equals(id)) return n.copy();
+            return null;
+        }
+    }
+
+    /** 用標題找筆記（[[連結]] 用），不分大小寫 */
+    static Note findByTitle(Context ctx, String title) {
+        String t = title.trim();
+        if (t.isEmpty()) return null;
+        for (Note n : all(ctx)) {
+            if (n.displayTitle().equalsIgnoreCase(t) || n.title.trim().equalsIgnoreCase(t)) return n;
+        }
+        return null;
+    }
+
+    /** 核心原則（依升級成原則的時間排） */
+    static List<Note> principles(Context ctx) {
+        List<Note> out = new ArrayList<>();
+        for (Note n : all(ctx)) if (n.principle) out.add(n);
+        Collections.sort(out, (a, b) -> Long.compare(a.principleAt, b.principleAt));
+        return out;
+    }
+
+    static String whoami(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            return whoami;
+        }
+    }
+
+    static long whoamiUpdated(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            return whoamiUpdated;
+        }
+    }
+
+    // ------------------------------------------------------------------ 標籤與連結
+
+    /** 內文與標題裡的 #標籤（網址裡的 # 不算） */
+    static Set<String> tagsOf(Note n) {
+        Set<String> out = new LinkedHashSet<>();
+        String text = URL.matcher(n.title + "\n" + n.body).replaceAll(" ");
+        Matcher m = TAG.matcher(text);
+        while (m.find()) out.add(m.group(1));
+        return out;
+    }
+
+    /** 內文裡的 [[筆記標題]] */
+    static List<String> linksOf(Note n) {
+        List<String> out = new ArrayList<>();
+        Matcher m = LINK.matcher(n.body);
+        while (m.find()) {
+            String t = m.group(1).trim();
+            if (!t.isEmpty() && !out.contains(t)) out.add(t);
+        }
+        return out;
+    }
+
+    /** 每個標籤用了幾次（多的在前） */
+    static LinkedHashMap<String, Integer> tagCounts(Context ctx) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (Note n : all(ctx)) {
+            for (String t : tagsOf(n)) {
+                Integer c = counts.get(t);
+                counts.put(t, c == null ? 1 : c + 1);
+            }
+        }
+        List<Map.Entry<String, Integer>> list = new ArrayList<>(counts.entrySet());
+        Collections.sort(list, (a, b) -> {
+            int c = Integer.compare(b.getValue(), a.getValue());
+            return c != 0 ? c : a.getKey().compareTo(b.getKey());
+        });
+        LinkedHashMap<String, Integer> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : list) out.put(e.getKey(), e.getValue());
+        return out;
+    }
+
+    /** 有連到這則筆記的其他筆記 */
+    static List<Note> backlinks(Context ctx, Note target) {
+        List<Note> out = new ArrayList<>();
+        String a = target.displayTitle().toLowerCase(Locale.ROOT);
+        String b = target.title.trim().toLowerCase(Locale.ROOT);
+        for (Note n : all(ctx)) {
+            if (n.id.equals(target.id)) continue;
+            for (String l : linksOf(n)) {
+                String x = l.toLowerCase(Locale.ROOT);
+                if (x.equals(a) || (!b.isEmpty() && x.equals(b))) {
+                    out.add(n);
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 能找到目標筆記的 [[連結]] 總數 */
+    static int linkCount(Context ctx) {
+        List<Note> list = all(ctx);
+        Set<String> titles = new HashSet<>();
+        for (Note n : list) {
+            titles.add(n.displayTitle().toLowerCase(Locale.ROOT));
+            if (!n.title.trim().isEmpty()) titles.add(n.title.trim().toLowerCase(Locale.ROOT));
+        }
+        int count = 0;
+        for (Note n : list) for (String l : linksOf(n)) if (titles.contains(l.toLowerCase(Locale.ROOT))) count++;
+        return count;
+    }
+
+    // ------------------------------------------------------------------ 寫入
+
+    static void save(Context ctx, Note note) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            note.updated = System.currentTimeMillis();
+            Note copy = note.copy();
+            boolean found = false;
+            for (int i = 0; i < notes.size(); i++) {
+                if (notes.get(i).id.equals(copy.id)) {
+                    notes.set(i, copy);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) notes.add(copy);
+            deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    static void delete(Context ctx, String id) {
+        Note removed = null;
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Iterator<Note> it = notes.iterator(); it.hasNext(); ) {
+                Note n = it.next();
+                if (n.id.equals(id)) {
+                    removed = n;
+                    it.remove();
+                }
+            }
+            deleted.put(id, System.currentTimeMillis());
+            persist(ctx);
+        }
+        if (removed != null) for (String img : removed.images) ImageUtil.deleteImage(ctx, img);
+        changed(ctx);
+    }
+
+    static void setWhoami(Context ctx, String text) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            whoami = text;
+            whoamiUpdated = System.currentTimeMillis();
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    // ------------------------------------------------------------------ 雲端同步用
+
+    /** 目前所有資料（上傳到雲端用） */
+    static byte[] exportState(Context ctx) throws JSONException {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            return stateJson().toString().getBytes(StandardCharsets.UTF_8);
+        }
+    }
+
+    /** 所有筆記用到的圖片檔名 */
+    static Set<String> referencedImages(Context ctx) {
+        Set<String> out = new HashSet<>();
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Note n : notes) out.addAll(n.images);
+        }
+        return out;
+    }
+
+    /**
+     * 把雲端那份資料合併進手機：同一則筆記以「最後修改時間」較新的為準，
+     * 雙方的刪除紀錄都會套用，兩邊都不會掉資料。回傳手機資料有沒有改變。
+     */
+    static boolean mergeIn(Context ctx, byte[] remoteJson) throws JSONException {
+        JSONObject o = new JSONObject(new String(remoteJson, StandardCharsets.UTF_8));
+        List<String> orphanImages = new ArrayList<>();
+        boolean changed = false;
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            // 1. 刪除紀錄聯集
+            JSONObject d = o.optJSONObject("deleted");
+            if (d != null) {
+                Iterator<String> it = d.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    long t = d.optLong(k, 0);
+                    Long cur = deleted.get(k);
+                    if (cur == null || cur < t) deleted.put(k, t);
+                }
+            }
+            // 2. 筆記
+            Map<String, Note> byId = new HashMap<>();
+            for (Note n : notes) byId.put(n.id, n);
+            JSONArray arr = o.optJSONArray("notes");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject j = arr.optJSONObject(i);
+                    if (j == null) continue;
+                    Note r = Note.fromJson(j);
+                    Long del = deleted.get(r.id);
+                    if (del != null && del >= r.updated) continue;
+                    Note l = byId.get(r.id);
+                    if (l == null) {
+                        byId.put(r.id, r);
+                        changed = true;
+                    } else if (r.updated > l.updated) {
+                        for (String img : l.images) if (!r.images.contains(img)) orphanImages.add(img);
+                        byId.put(r.id, r);
+                        changed = true;
+                    }
+                }
+            }
+            // 3. 套用刪除紀錄（刪除之後沒有再修改過的才刪）
+            for (Iterator<Map.Entry<String, Note>> it = byId.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<String, Note> e = it.next();
+                Long del = deleted.get(e.getKey());
+                if (del != null && del >= e.getValue().updated) {
+                    orphanImages.addAll(e.getValue().images);
+                    it.remove();
+                    changed = true;
+                } else if (del != null) {
+                    deleted.remove(e.getKey());
+                }
+            }
+            notes = new ArrayList<>(byId.values());
+            // 4. 我是誰
+            JSONObject w = o.optJSONObject("whoami");
+            if (w != null && w.optLong("updated", 0) > whoamiUpdated) {
+                whoami = w.optString("text", "");
+                whoamiUpdated = w.optLong("updated", 0);
+                changed = true;
+            }
+            if (changed) persist(ctx);
+        }
+        for (String img : orphanImages) ImageUtil.deleteImage(ctx, img);
+        if (changed) notifyListeners();
+        return changed;
+    }
+
+    // ------------------------------------------------------------------ 變動通知
+
+    static void addListener(Runnable r) { listeners.add(r); }
+
+    static void removeListener(Runnable r) { listeners.remove(r); }
+
+    private static void changed(Context ctx) {
+        notifyListeners();
+        CloudBackup.requestSyncSoon(ctx);
+    }
+
+    private static void notifyListeners() {
+        main.post(() -> {
+            for (Runnable r : listeners) r.run();
+        });
+    }
+
+    // ------------------------------------------------------------------ 檔案
+
+    private static JSONObject stateJson() throws JSONException {
+        JSONObject o = new JSONObject();
+        o.put("version", 1);
+        JSONArray arr = new JSONArray();
+        for (Note n : notes) arr.put(n.toJson());
+        o.put("notes", arr);
+        JSONObject w = new JSONObject();
+        w.put("text", whoami);
+        w.put("updated", whoamiUpdated);
+        o.put("whoami", w);
+        JSONObject d = new JSONObject();
+        for (Map.Entry<String, Long> e : deleted.entrySet()) d.put(e.getKey(), (long) e.getValue());
+        o.put("deleted", d);
+        return o;
+    }
+
+    /** 先寫暫存檔再改名，寫到一半當機也不會壞掉 */
+    private static void persist(Context ctx) {
+        try {
+            byte[] data = stateJson().toString().getBytes(StandardCharsets.UTF_8);
+            File tmp = new File(ctx.getFilesDir(), FILE + ".tmp");
+            try (OutputStream out = new FileOutputStream(tmp)) {
+                out.write(data);
+            }
+            File f = new File(ctx.getFilesDir(), FILE);
+            if (!tmp.renameTo(f)) {
+                try (OutputStream out = new FileOutputStream(f)) {
+                    out.write(data);
+                }
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    static byte[] readAll(InputStream in) throws IOException {
+        try (InputStream is = in) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        }
+    }
+}

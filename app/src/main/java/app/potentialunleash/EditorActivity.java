@@ -1,0 +1,520 @@
+package app.potentialunleash;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognizerIntent;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 寫／改筆記，也用來寫「我是誰」。
+ * 從其他 App 按「分享」→「潛能解放」也會開這個畫面，內容自動帶入。
+ */
+public class EditorActivity extends Activity {
+
+    static final String EXTRA_ID = "id";
+    static final String EXTRA_TITLE = "title";
+    static final String EXTRA_WHOAMI = "whoami";
+
+    private static final int REQ_VOICE = 1;
+    private static final int REQ_IMAGES = 2;
+    private static final Pattern URL = Pattern.compile("https?://\\S+");
+
+    private boolean whoamiMode;
+    private boolean isNew;
+    private Note note;                 // 正在編輯的筆記（尚未存檔前的狀態）
+    private final List<String> originalImages = new ArrayList<>();
+    private final List<String> addedImages = new ArrayList<>();   // 這次新加進來的圖（放棄時要刪掉）
+    private String originalSnapshot = "";
+    private boolean saved;
+    private boolean fromShare;
+    private int importing;
+
+    private EditText titleEdit, urlEdit, bodyEdit;
+    private LinearLayout imageRow;
+    private HorizontalScrollView imageScroll;
+    private TextView principleToggle;
+    private EditText lastFocused;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Intent in = getIntent();
+        whoamiMode = in.getBooleanExtra(EXTRA_WHOAMI, false);
+        String id = in.getStringExtra(EXTRA_ID);
+        if (!whoamiMode) {
+            Note existing = id == null ? null : NoteStore.get(this, id);
+            isNew = existing == null;
+            note = isNew ? Note.create() : existing;
+            originalImages.addAll(note.images);
+        }
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.color(this, R.color.top_bar));
+        String barTitle = whoamiMode ? "我是誰" : isNew ? "新筆記" : "編輯筆記";
+        Ui.TopBar bar = Ui.topBar(this, barTitle, true);
+        bar.addAction(R.drawable.ic_check, "儲存", v -> saveAndFinish());
+        root.addView(bar.view);
+        root.addView(Ui.divider(this));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Ui.color(this, R.color.surface));
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 24));
+        scroll.addView(column);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        if (whoamiMode) {
+            TextView guide = Ui.text(this, "用幾句話寫下：你是誰、你相信什麼、你想成為什麼樣的人。隨著你成長，隨時回來改。",
+                    14, R.color.text_secondary, false);
+            LinearLayout.LayoutParams gl = Ui.matchWrap();
+            gl.topMargin = Ui.dp(this, 8);
+            column.addView(guide, gl);
+            bodyEdit = field("例如：我是一個想用行銷與科技，幫小品牌做出好產品的人……", false);
+            bodyEdit.setMinLines(10);
+            bodyEdit.setText(NoteStore.whoami(this));
+            column.addView(bodyEdit, fieldParams(12));
+        } else {
+            titleEdit = field("標題（可留空）", true);
+            titleEdit.setTextSize(20);
+            titleEdit.setText(note.title);
+            column.addView(titleEdit, fieldParams(4));
+
+            urlEdit = field("連結：網址或影片連結（可留空）", true);
+            urlEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            urlEdit.setTextSize(14);
+            urlEdit.setText(note.url);
+            column.addView(urlEdit, fieldParams(4));
+
+            imageScroll = new HorizontalScrollView(this);
+            imageScroll.setHorizontalScrollBarEnabled(false);
+            imageRow = new LinearLayout(this);
+            imageRow.setOrientation(LinearLayout.HORIZONTAL);
+            imageScroll.addView(imageRow);
+            column.addView(imageScroll, fieldParams(8));
+
+            bodyEdit = field("寫下你學到的觀念、想法、重點……\n\n用 #標籤 分類（標籤後面空一格）\n用 [[筆記標題]] 連到其他筆記", false);
+            bodyEdit.setMinLines(8);
+            bodyEdit.setText(note.body);
+            column.addView(bodyEdit, fieldParams(8));
+
+            String preTitle = in.getStringExtra(EXTRA_TITLE);
+            if (isNew && preTitle != null) titleEdit.setText(preTitle);
+            if (isNew) handleShare(in);
+            renderImages();
+        }
+
+        root.addView(Ui.divider(this));
+        root.addView(toolbar());
+
+        setContentView(root);
+        Ui.fitSystemBars(this, root);
+
+        // 分享進來的內容還沒存：按返回時要問，不能直接丟掉
+        originalSnapshot = fromShare ? "\u0001" : snapshot();
+        lastFocused = bodyEdit;
+        EditText focus = whoamiMode ? bodyEdit
+                : (isNew && in.getStringExtra(EXTRA_TITLE) == null && !fromShare) ? titleEdit : bodyEdit;
+        focus.requestFocus();
+        focus.setSelection(focus.getText().length());
+        if (isNew || whoamiMode) {
+            main.postDelayed(() -> {
+                InputMethodManager imm = getSystemService(InputMethodManager.class);
+                if (imm != null) imm.showSoftInput(focus, InputMethodManager.SHOW_IMPLICIT);
+            }, 250);
+        }
+    }
+
+    private EditText field(String hint, boolean single) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setTextSize(16);
+        e.setTextColor(Ui.color(this, R.color.text_primary));
+        e.setHintTextColor(Ui.color(this, R.color.text_secondary));
+        e.setBackground(null);
+        e.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        if (single) {
+            e.setSingleLine(true);
+        } else {
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            e.setGravity(Gravity.TOP | Gravity.START);
+            e.setLineSpacing(0, 1.3f);
+        }
+        e.setOnFocusChangeListener((v, has) -> {
+            if (has) lastFocused = (EditText) v;
+        });
+        return e;
+    }
+
+    private LinearLayout.LayoutParams fieldParams(int topDp) {
+        LinearLayout.LayoutParams lp = Ui.matchWrap();
+        lp.topMargin = Ui.dp(this, topDp);
+        return lp;
+    }
+
+    // ------------------------------------------------------------------ 下方工具列
+
+    private View toolbar() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundColor(Ui.color(this, R.color.nav_bg));
+        row.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 12), 0);
+        row.addView(Ui.iconButton(this, R.drawable.ic_mic, R.color.icon, "語音輸入", v -> startVoice()));
+        if (!whoamiMode) {
+            row.addView(Ui.iconButton(this, R.drawable.ic_image, R.color.icon, "加入圖片", v -> pickImages()));
+            row.addView(Ui.iconButton(this, R.drawable.ic_tag, R.color.icon, "插入標籤", v -> insertTag()));
+            row.addView(Ui.iconButton(this, R.drawable.ic_link, R.color.icon, "連到其他筆記", v -> insertLink()));
+            View spacer = new View(this);
+            row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+            principleToggle = Ui.text(this, "", 13, R.color.gold, true);
+            principleToggle.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+            principleToggle.setOnClickListener(v -> {
+                note.principle = !note.principle;
+                note.principleAt = note.principle ? System.currentTimeMillis() : 0;
+                updatePrincipleToggle();
+            });
+            updatePrincipleToggle();
+            row.addView(principleToggle, Ui.wrap());
+        }
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
+        return row;
+    }
+
+    private void updatePrincipleToggle() {
+        principleToggle.setText(note.principle ? "★ 核心原則" : "☆ 設為原則");
+        principleToggle.setBackground(note.principle
+                ? Ui.round(Ui.color(this, R.color.gold_soft), Ui.dp(this, 16))
+                : Ui.roundStroke(0, Ui.color(this, R.color.gold), Ui.dp(this, 1), Ui.dp(this, 16)));
+    }
+
+    // ------------------------------------------------------------------ 語音
+
+    private void startVoice() {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-TW");
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "請說，說完會自動轉成文字");
+        try {
+            startActivityForResult(i, REQ_VOICE);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "這支手機沒有語音輸入功能。也可以用鍵盤上的麥克風按鈕。", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void insertAtCursor(EditText e, String text) {
+        int start = Math.max(e.getSelectionStart(), 0);
+        int end = Math.max(e.getSelectionEnd(), 0);
+        int lo = Math.min(start, end), hi = Math.max(start, end);
+        e.getText().replace(lo, hi, text);
+        e.setSelection(Math.min(lo + text.length(), e.getText().length()));
+        e.requestFocus();
+    }
+
+    // ------------------------------------------------------------------ 標籤與連結
+
+    private void insertTag() {
+        List<String> tags = new ArrayList<>(NoteStore.tagCounts(this).keySet());
+        if (tags.isEmpty()) {
+            insertAtCursor(bodyEdit, needsSpaceBefore(bodyEdit) ? " #" : "#");
+            Toast.makeText(this, "輸入標籤名稱，後面空一格就完成", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<String> items = new ArrayList<>();
+        items.add("＋ 新標籤");
+        for (String t : tags) items.add("#" + t);
+        new AlertDialog.Builder(this)
+                .setTitle("插入標籤")
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    String prefix = needsSpaceBefore(bodyEdit) ? " " : "";
+                    if (which == 0) {
+                        insertAtCursor(bodyEdit, prefix + "#");
+                        showKeyboard(bodyEdit);
+                    } else {
+                        insertAtCursor(bodyEdit, prefix + items.get(which) + " ");
+                    }
+                })
+                .show();
+    }
+
+    private void insertLink() {
+        List<String> titles = new ArrayList<>();
+        for (Note n : NoteStore.all(this)) {
+            if (!n.id.equals(note.id)) titles.add(n.displayTitle());
+        }
+        Collections.sort(titles);
+        if (titles.isEmpty()) {
+            Toast.makeText(this, "還沒有其他筆記可以連。也可以直接打 [[筆記標題]]", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("連到哪一則筆記？")
+                .setItems(titles.toArray(new String[0]), (d, which) -> {
+                    String prefix = needsSpaceBefore(bodyEdit) ? " " : "";
+                    insertAtCursor(bodyEdit, prefix + "[[" + titles.get(which) + "]] ");
+                })
+                .show();
+    }
+
+    private static boolean needsSpaceBefore(EditText e) {
+        int pos = Math.max(e.getSelectionStart(), 0);
+        if (pos == 0) return false;
+        char c = e.getText().charAt(pos - 1);
+        return !Character.isWhitespace(c);
+    }
+
+    private void showKeyboard(EditText e) {
+        e.requestFocus();
+        InputMethodManager imm = getSystemService(InputMethodManager.class);
+        if (imm != null) imm.showSoftInput(e, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    // ------------------------------------------------------------------ 圖片
+
+    private void pickImages() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("image/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try {
+            startActivityForResult(Intent.createChooser(i, "選擇圖片"), REQ_IMAGES);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "找不到可以選圖片的 App", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void importUris(List<Uri> uris) {
+        if (uris.isEmpty()) return;
+        importing++;
+        Toast.makeText(this, "正在加入 " + uris.size() + " 張圖片…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<String> names = new ArrayList<>();
+            for (Uri u : uris) {
+                String name = ImageUtil.importImage(getApplicationContext(), u);
+                if (name != null) names.add(name);
+            }
+            main.post(() -> {
+                importing--;
+                if (isFinishing() || isDestroyed()) {
+                    for (String n : names) ImageUtil.deleteImage(this, n);
+                    return;
+                }
+                addedImages.addAll(names);
+                note.images.addAll(names);
+                renderImages();
+                if (names.size() < uris.size()) {
+                    Toast.makeText(this, (uris.size() - names.size()) + " 張圖片讀取失敗", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }).start();
+    }
+
+    private void renderImages() {
+        imageRow.removeAllViews();
+        imageScroll.setVisibility(note.images.isEmpty() ? View.GONE : View.VISIBLE);
+        int size = Ui.dp(this, 96);
+        for (String name : new ArrayList<>(note.images)) {
+            FrameLayout cell = new FrameLayout(this);
+            ImageView img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setBackground(Ui.round(Ui.color(this, R.color.divider), Ui.dp(this, 10)));
+            img.setClipToOutline(true);
+            ImageUtil.load(img, name, size);
+            cell.addView(img, new FrameLayout.LayoutParams(size, size));
+
+            ImageView remove = new ImageView(this);
+            remove.setImageResource(R.drawable.ic_close);
+            remove.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
+            int p = Ui.dp(this, 3);
+            remove.setPadding(p, p, p, p);
+            remove.setBackground(Ui.round(0x99000000, Ui.dp(this, 12)));
+            remove.setContentDescription("移除圖片");
+            remove.setOnClickListener(v -> {
+                note.images.remove(name);
+                renderImages();
+            });
+            FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24),
+                    Gravity.TOP | Gravity.END);
+            rl.setMargins(0, Ui.dp(this, 4), Ui.dp(this, 4), 0);
+            cell.addView(remove, rl);
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.setMarginEnd(Ui.dp(this, 8));
+            imageRow.addView(cell, lp);
+        }
+    }
+
+    // ------------------------------------------------------------------ 分享進來
+
+    @SuppressWarnings("deprecation")
+    private void handleShare(Intent in) {
+        String action = in.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        fromShare = true;
+
+        String text = in.getStringExtra(Intent.EXTRA_TEXT);
+        String subject = in.getStringExtra(Intent.EXTRA_SUBJECT);
+        if (text != null) {
+            text = text.trim();
+            Matcher m = URL.matcher(text);
+            if (m.find()) {
+                urlEdit.setText(m.group());
+                text = (text.substring(0, m.start()) + text.substring(m.end())).trim();
+            }
+            if (subject != null && !subject.trim().isEmpty() && !text.equals(subject.trim())) {
+                titleEdit.setText(subject.trim());
+            }
+            bodyEdit.setText(text.isEmpty() ? "" : text + "\n\n");
+        } else if (subject != null) {
+            titleEdit.setText(subject.trim());
+        }
+
+        List<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(action)) {
+            Uri u = in.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u != null) uris.add(u);
+        } else {
+            ArrayList<Uri> list = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (list != null) uris.addAll(list);
+        }
+        ClipData clip = in.getClipData();
+        if (uris.isEmpty() && clip != null && in.getType() != null && in.getType().startsWith("image/")) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null) uris.add(u);
+            }
+        }
+        importUris(uris);
+    }
+
+    // ------------------------------------------------------------------ 結果
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == REQ_VOICE) {
+            ArrayList<String> res = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (res != null && !res.isEmpty()) {
+                EditText target = lastFocused != null ? lastFocused : bodyEdit;
+                if (target == urlEdit) target = bodyEdit;
+                insertAtCursor(target, res.get(0));
+            }
+        } else if (requestCode == REQ_IMAGES) {
+            List<Uri> uris = new ArrayList<>();
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            importUris(uris);
+        }
+    }
+
+    // ------------------------------------------------------------------ 存檔與離開
+
+    private String snapshot() {
+        if (whoamiMode) return bodyEdit.getText().toString();
+        return titleEdit.getText() + "\u0000" + urlEdit.getText() + "\u0000" + bodyEdit.getText()
+                + "\u0000" + note.images + "\u0000" + note.principle;
+    }
+
+    private boolean dirty() {
+        return !snapshot().equals(originalSnapshot) || !addedImages.isEmpty();
+    }
+
+    private void saveAndFinish() {
+        if (importing > 0) {
+            Toast.makeText(this, "圖片還在加入中，請稍等", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (whoamiMode) {
+            String text = bodyEdit.getText().toString().trim();
+            if (!text.equals(NoteStore.whoami(this).trim())) NoteStore.setWhoami(this, text);
+            saved = true;
+            finish();
+            return;
+        }
+        note.title = titleEdit.getText().toString().trim();
+        note.url = urlEdit.getText().toString().trim();
+        note.body = bodyEdit.getText().toString().trim();
+        if (note.isEmpty()) {
+            Toast.makeText(this, "空白筆記不會儲存", Toast.LENGTH_SHORT).show();
+            discard();
+            return;
+        }
+        if (dirty() || isNew) {
+            NoteStore.save(this, note);
+            // 原本有、這次移除的圖片，存檔後才真的刪掉
+            for (String img : originalImages) if (!note.images.contains(img)) ImageUtil.deleteImage(this, img);
+            for (String img : addedImages) if (!note.images.contains(img)) ImageUtil.deleteImage(this, img);
+            if (fromShare) Toast.makeText(this, "已存進潛能解放", Toast.LENGTH_SHORT).show();
+        }
+        saved = true;
+        finish();
+    }
+
+    /** 放棄修改：這次新加的圖片要刪掉 */
+    private void discard() {
+        for (String img : addedImages) ImageUtil.deleteImage(this, img);
+        addedImages.clear();
+        saved = true;
+        finish();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (!dirty()) {
+            discard();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("要儲存嗎？")
+                .setMessage(whoamiMode ? "「我是誰」有修改還沒儲存。" : "這則筆記有修改還沒儲存。")
+                .setPositiveButton("儲存", (d, w) -> saveAndFinish())
+                .setNegativeButton("不儲存", (d, w) -> discard())
+                .setNeutralButton("繼續編輯", null)
+                .show();
+    }
+
+    @Override
+    protected void onDestroy() {
+        // 被系統關掉、又沒存檔：清掉這次匯入但沒用到的圖片
+        if (!saved && isFinishing()) {
+            for (String img : addedImages) ImageUtil.deleteImage(this, img);
+        }
+        super.onDestroy();
+    }
+}
