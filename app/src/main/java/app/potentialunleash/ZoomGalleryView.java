@@ -44,7 +44,9 @@ final class ZoomGalleryView extends View {
     // 沒放大時的拖曳：左右切換用 swipeX、往下關閉用 dismissY
     private float swipeX, dismissY;
     private int dragMode;              // 0 尚未決定、1 左右、2 往下、3 平移放大的圖
+    private boolean panning;           // 按下時圖片是放大的 → 拖曳就是平移
     private boolean flung;
+    private boolean doubleTapPending;
     private float flingVx, flingVy;
     private ValueAnimator anim;
 
@@ -79,7 +81,8 @@ final class ZoomGalleryView extends View {
             @Override
             public boolean onDown(MotionEvent e) {
                 cancelAnim();
-                dragMode = scale > 1.01f ? 3 : 0;
+                dragMode = 0;
+                panning = scale > 1.01f;
                 flung = false;
                 return true;
             }
@@ -87,6 +90,8 @@ final class ZoomGalleryView extends View {
             @Override
             public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
                 if (scaler.isInProgress()) return true;
+                doubleTapPending = false;   // 有拖動就不算點兩下
+                if (dragMode == 0 && panning) dragMode = 3;
                 if (dragMode == 0) {
                     if (Math.abs(dx) > Math.abs(dy)) dragMode = 1;
                     else if (dy < 0) dragMode = 2;   // 手指往下
@@ -116,10 +121,21 @@ final class ZoomGalleryView extends View {
                 return true;
             }
 
+            // 點兩下：等第二下「放開」才縮放。
+            // 若在第二下「按下」時就開始動畫，會被同一次按下觸發的 onDown 取消掉。
             @Override
             public boolean onDoubleTap(MotionEvent e) {
-                if (scale > 1.01f) animateZoom(1f, getWidth() / 2f, getHeight() / 2f);
-                else animateZoom(DOUBLE_TAP_SCALE, e.getX(), e.getY());
+                doubleTapPending = true;
+                return true;
+            }
+
+            @Override
+            public boolean onDoubleTapEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_UP && doubleTapPending && dragMode != 3) {
+                    doubleTapPending = false;
+                    if (scale > 1.01f) animateZoom(1f, getWidth() / 2f, getHeight() / 2f);
+                    else animateZoom(DOUBLE_TAP_SCALE, e.getX(), e.getY());
+                }
                 return true;
             }
         });
