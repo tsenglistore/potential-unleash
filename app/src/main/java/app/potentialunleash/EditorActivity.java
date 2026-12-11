@@ -455,7 +455,7 @@ public class EditorActivity extends Activity {
     private boolean isImage(ClipData clip, Uri u, boolean hasText) {
         String type = null;
         try {
-            type = getContentResolver().getType(u);
+            type = getContentResolver().getType(ImageUtil.fixUri(u));
         } catch (Exception ignored) {
         }
         if (type != null && type.startsWith("image/")) return true;
@@ -529,7 +529,46 @@ public class EditorActivity extends Activity {
         return b;
     }
 
+    private static final int REQ_MEDIA = 3;
+    private Map<String, String> waitingForPermission;
+
+    private static String photoPermission() {
+        return android.os.Build.VERSION.SDK_INT >= 33 ? android.Manifest.permission.READ_MEDIA_IMAGES
+                : android.Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    /** 有圖片在手機相簿（media）裡、又還沒有讀取相片權限 */
+    private boolean needsPhotoPermission(Map<String, String> jobs) {
+        if (checkSelfPermission(photoPermission()) == android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+        for (String src : jobs.values()) {
+            if (src.startsWith("content://") && "media".equals(ImageUtil.fixUriString(src).getAuthority())) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQ_MEDIA && waitingForPermission != null) {
+            Map<String, String> jobs = waitingForPermission;
+            waitingForPermission = null;
+            importing--;
+            startDownloads(jobs);   // 沒給權限也試一次，失敗會顯示原因
+        }
+    }
+
     private void downloadImages(Map<String, String> jobs) {
+        if (needsPhotoPermission(jobs)) {
+            importing++;   // 等權限期間不能存檔
+            waitingForPermission = jobs;
+            Toast.makeText(this, "貼上的圖片在手機相簿裡，需要允許讀取相片", Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{photoPermission()}, REQ_MEDIA);
+            return;
+        }
+        startDownloads(jobs);
+    }
+
+    private void startDownloads(Map<String, String> jobs) {
         importing++;
         Context app = getApplicationContext();
         new Thread(() -> {
@@ -574,7 +613,7 @@ public class EditorActivity extends Activity {
     private byte[] fetchImage(String src) {
         try {
             if (src.startsWith("content://") || src.startsWith("file://")) {
-                try (java.io.InputStream in = getContentResolver().openInputStream(Uri.parse(src))) {
+                try (java.io.InputStream in = getContentResolver().openInputStream(ImageUtil.fixUriString(src))) {
                     return in == null ? null : NoteStore.readAll(in);
                 }
             }

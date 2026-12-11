@@ -3,6 +3,11 @@
 
     <!-- 雲端硬碟備份 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 從 Samsung Notes 等貼上相簿裡的圖片時才會詢問 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <application
         android:allowBackup="false"
