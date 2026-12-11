@@ -76,7 +76,8 @@ final class RichText {
     /** 舊格式（純文字＋另外一排圖片）轉成新格式：圖片放在內文最上面 */
     static String legacyHtml(String body, List<String> images) {
         StringBuilder h = new StringBuilder();
-        for (String img : images) h.append("<p><img src=\"").append(SRC).append(img).append("\"></p>");
+        // 圖片之間用換行就好，不要用段落（段落之間會多空一行）
+        for (String img : images) h.append("<img src=\"").append(SRC).append(img).append("\"><br>");
         if (body != null && !body.isEmpty()) {
             for (String para : body.split("\n\n+")) {
                 h.append("<p>").append(TextUtils.htmlEncode(para).replace("\n", "<br>")).append("</p>");

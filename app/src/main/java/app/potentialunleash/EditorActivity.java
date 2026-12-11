@@ -171,7 +171,7 @@ public class EditorActivity extends Activity {
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             e.setGravity(Gravity.TOP | Gravity.START);
-            e.setLineSpacing(0, 1.3f);
+            e.setLineSpacing(Ui.dp(this, 7), 1f);   // 固定加距離：用倍數的話，圖片那一行也會被放大，多出一大段空白
         }
         e.setOnFocusChangeListener((v, has) -> {
             if (has) lastFocused = (EditText) v;

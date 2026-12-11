@@ -126,7 +126,7 @@ public class NoteActivity extends Activity {
 
         if (!note.bodyHtml.trim().isEmpty()) {
             TextView body = Ui.text(this, richBody(), 16, R.color.text_primary, false);
-            body.setLineSpacing(0, 1.35f);
+            body.setLineSpacing(Ui.dp(this, 8), 1f);   // 固定加距離，圖片上下才不會空一大段
             body.setMovementMethod(LinkMovementMethod.getInstance());
             body.setHighlightColor(Color.TRANSPARENT);
             column.addView(body, spaced(16));
