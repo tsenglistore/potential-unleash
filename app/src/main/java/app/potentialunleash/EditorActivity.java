@@ -66,6 +66,8 @@ public class EditorActivity extends Activity {
     private EditText titleEdit;
     private RichEditText bodyEdit;
     private int imgWidth;
+    private int unsupportedImages;
+    private String unsupportedExample = "";
     private HorizontalScrollView tagScroll;
     private LinearLayout tagFlow;
     private TextView principleToggle;
@@ -423,9 +425,10 @@ public class EditorActivity extends Activity {
         for (int i = 0; i < clip.getItemCount(); i++) {
             ClipData.Item item = clip.getItemAt(i);
             Uri u = item.getUri();
-            if (u != null && isImage(clip, u)) {
+            boolean hasText = item.getHtmlText() != null || item.getText() != null;
+            if (u != null && isImage(clip, u, hasText)) {
                 imageUris.add(u);
-                continue;
+                if (!hasText) continue;
             }
             CharSequence piece;
             if (item.getHtmlText() != null) piece = pastedHtml(item.getHtmlText(), downloads);
@@ -441,18 +444,24 @@ public class EditorActivity extends Activity {
         }
         if (!imageUris.isEmpty()) importUris(imageUris);
         if (!downloads.isEmpty()) downloadImages(downloads);
+        if (unsupportedImages > 0) {
+            Toast.makeText(this, unsupportedImages + " 張圖片的來源讀不到：" + unsupportedExample, Toast.LENGTH_LONG).show();
+            unsupportedImages = 0;
+        }
         return true;
     }
 
-    private boolean isImage(ClipData clip, Uri u) {
+    /** 這個檔案網址是不是圖片；有附文字時只有確定是圖片才算 */
+    private boolean isImage(ClipData clip, Uri u, boolean hasText) {
+        String type = null;
         try {
-            String type = getContentResolver().getType(u);
-            if (type != null && !type.startsWith("text/")) return type.startsWith("image/") || clip.getDescription().hasMimeType("image/*");
-            if (type == null) return true;   // 讀不到類型：先當圖片試，失敗再說
+            type = getContentResolver().getType(u);
         } catch (Exception ignored) {
-            return true;
         }
-        return clip.getDescription() != null && clip.getDescription().hasMimeType("image/*");
+        if (type != null && type.startsWith("image/")) return true;
+        if (hasText) return false;
+        if (type == null) return true;   // 讀不到類型：先當圖片試
+        return !type.startsWith("text/") && clip.getDescription().hasMimeType("image/*");
     }
 
     /** 剪貼簿裡有什麼（找不到圖片時顯示，方便查原因） */
@@ -505,8 +514,11 @@ public class EditorActivity extends Activity {
             String src = sp.getSource();
             int st = b.getSpanStart(sp), en = b.getSpanEnd(sp);
             b.removeSpan(sp);
-            if (src == null || !(src.startsWith("http") || src.startsWith("data:image"))) {
+            if (src == null || !(src.startsWith("http") || src.startsWith("data:image")
+                    || src.startsWith("content://") || src.startsWith("file://"))) {
                 b.delete(st, en);
+                unsupportedImages++;
+                unsupportedExample = src == null ? "（沒有來源）" : src.substring(0, Math.min(40, src.length()));
                 continue;
             }
             String key = RichText.PENDING + java.util.UUID.randomUUID();
@@ -521,12 +533,18 @@ public class EditorActivity extends Activity {
         importing++;
         Context app = getApplicationContext();
         new Thread(() -> {
+            int failed = 0;
             for (Map.Entry<String, String> job : jobs.entrySet()) {
                 byte[] data = fetchImage(job.getValue());
                 String name = data == null ? null : ImageUtil.importBytes(app, data);
+                if (name == null) failed++;
                 main.post(() -> replacePending(job.getKey(), name));
             }
-            main.post(() -> importing--);
+            int f = failed;
+            main.post(() -> {
+                importing--;
+                if (f > 0) Toast.makeText(this, f + " 張圖片讀取失敗：" + ImageUtil.lastError, Toast.LENGTH_LONG).show();
+            });
         }).start();
     }
 
@@ -553,8 +571,13 @@ public class EditorActivity extends Activity {
         if (name != null) ImageUtil.deleteImage(this, name);
     }
 
-    private static byte[] fetchImage(String src) {
+    private byte[] fetchImage(String src) {
         try {
+            if (src.startsWith("content://") || src.startsWith("file://")) {
+                try (java.io.InputStream in = getContentResolver().openInputStream(Uri.parse(src))) {
+                    return in == null ? null : NoteStore.readAll(in);
+                }
+            }
             if (src.startsWith("data:")) {
                 int comma = src.indexOf(',');
                 return comma < 0 ? null : android.util.Base64.decode(src.substring(comma + 1), android.util.Base64.DEFAULT);
@@ -572,6 +595,7 @@ public class EditorActivity extends Activity {
                 c.disconnect();
             }
         } catch (Exception e) {
+            ImageUtil.lastError = e.getClass().getSimpleName() + "（" + src.substring(0, Math.min(40, src.length())) + "…）";
             return null;
         }
     }
