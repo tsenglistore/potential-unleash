@@ -55,9 +55,10 @@ public class EditorActivity extends Activity {
     private boolean fromShare;
     private int importing;
 
-    private EditText titleEdit, urlEdit, bodyEdit;
+    private EditText titleEdit, bodyEdit;
+    private HorizontalScrollView tagScroll;
     private LinearLayout imageRow;
-    private FlowLayout tagFlow;
+    private LinearLayout tagFlow;
     private HorizontalScrollView imageScroll;
     private TextView principleToggle;
     private EditText lastFocused;
@@ -110,12 +111,6 @@ public class EditorActivity extends Activity {
             titleEdit.setText(note.title);
             column.addView(titleEdit, fieldParams(4));
 
-            urlEdit = field("連結：網址或影片連結（可留空）", true);
-            urlEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-            urlEdit.setTextSize(14);
-            urlEdit.setText(note.url);
-            column.addView(urlEdit, fieldParams(4));
-
             imageScroll = new HorizontalScrollView(this);
             imageScroll.setHorizontalScrollBarEnabled(false);
             imageRow = new LinearLayout(this);
@@ -128,20 +123,19 @@ public class EditorActivity extends Activity {
             bodyEdit.setText(note.body);
             column.addView(bodyEdit, fieldParams(8));
 
-            // 標籤區：放在內文下方，和內文分開
-            column.addView(Ui.divider(this), fieldParams(8));
-            column.addView(Ui.text(this, "標籤", 13, R.color.text_secondary, true), fieldParams(12));
-            tagFlow = new FlowLayout(this);
-            column.addView(tagFlow, fieldParams(8));
+            // 標籤區固定在工具列上方（鍵盤打開也看得到），見下面 tagBar()
 
             String preTitle = in.getStringExtra(EXTRA_TITLE);
             if (isNew && preTitle != null) titleEdit.setText(preTitle);
             if (isNew) handleShare(in);
             renderImages();
-            renderTags();
         }
 
         root.addView(Ui.divider(this));
+        if (!whoamiMode) {
+            root.addView(tagBar());
+            renderTags();
+        }
         root.addView(toolbar());
 
         setContentView(root);
@@ -251,10 +245,26 @@ public class EditorActivity extends Activity {
 
     // ------------------------------------------------------------------ 標籤與連結
 
-    /** 標籤區：每個標籤一顆膠囊（點了可移除），最後是「＋ 標籤」 */
+    /** 工具列上方那一排標籤，可以左右滑 */
+    private View tagBar() {
+        tagScroll = new HorizontalScrollView(this);
+        tagScroll.setHorizontalScrollBarEnabled(false);
+        tagScroll.setBackgroundColor(Ui.color(this, R.color.nav_bg));
+        tagFlow = new LinearLayout(this);
+        tagFlow.setOrientation(LinearLayout.HORIZONTAL);
+        tagFlow.setGravity(Gravity.CENTER_VERTICAL);
+        tagFlow.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 4));
+        tagScroll.addView(tagFlow);
+        return tagScroll;
+    }
+
+    /** 每個標籤一顆膠囊，點一下就移除；最前面是「＋ 標籤」 */
     private void renderTags() {
         if (tagFlow == null) return;
         tagFlow.removeAllViews();
+        TextView add = Ui.chip(this, "＋ 標籤", true);
+        add.setOnClickListener(v -> addTag());
+        tagFlow.addView(add, chipParams());
         for (String t : new ArrayList<>(note.tags)) {
             TextView chip = Ui.chip(this, "#" + t + "  ✕", false);
             chip.setContentDescription("移除標籤 " + t);
@@ -262,11 +272,18 @@ public class EditorActivity extends Activity {
                 note.tags.remove(t);
                 renderTags();
             });
-            tagFlow.addView(chip);
+            tagFlow.addView(chip, chipParams());
         }
-        TextView add = Ui.chip(this, "＋ 標籤", true);
-        add.setOnClickListener(v -> addTag());
-        tagFlow.addView(add);
+        if (note.tags.isEmpty()) {
+            TextView hint = Ui.text(this, "還沒有標籤", 13, R.color.text_secondary, false);
+            tagFlow.addView(hint, chipParams());
+        }
+    }
+
+    private LinearLayout.LayoutParams chipParams() {
+        LinearLayout.LayoutParams lp = Ui.wrap();
+        lp.setMarginEnd(Ui.dp(this, 8));
+        return lp;
     }
 
     /** 從用過的標籤選一個，或輸入新標籤 */
@@ -448,11 +465,8 @@ public class EditorActivity extends Activity {
         String subject = in.getStringExtra(Intent.EXTRA_SUBJECT);
         if (text != null) {
             text = text.trim();
-            Matcher m = URL.matcher(text);
-            if (m.find()) {
-                urlEdit.setText(m.group());
-                text = (text.substring(0, m.start()) + text.substring(m.end())).trim();
-            }
+            // 分享進來的網址不保留
+            text = URL.matcher(text).replaceAll("").replaceAll("[ \\t]{2,}", " ").trim();
             if (subject != null && !subject.trim().isEmpty() && !text.equals(subject.trim())) {
                 titleEdit.setText(subject.trim());
             }
@@ -490,7 +504,6 @@ public class EditorActivity extends Activity {
             ArrayList<String> res = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (res != null && !res.isEmpty()) {
                 EditText target = lastFocused != null ? lastFocused : bodyEdit;
-                if (target == urlEdit) target = bodyEdit;
                 insertAtCursor(target, res.get(0));
             }
         } else if (requestCode == REQ_IMAGES) {
@@ -509,7 +522,7 @@ public class EditorActivity extends Activity {
 
     private String snapshot() {
         if (whoamiMode) return bodyEdit.getText().toString();
-        return titleEdit.getText() + "\u0000" + urlEdit.getText() + "\u0000" + bodyEdit.getText()
+        return titleEdit.getText() + "\u0000" + bodyEdit.getText()
                 + "\u0000" + note.images + "\u0000" + note.principle + "\u0000" + note.tags;
     }
 
@@ -529,8 +542,7 @@ public class EditorActivity extends Activity {
             finish();
             return;
         }
-        note.title = titleEdit.getText().toString().trim();
-        note.url = urlEdit.getText().toString().trim();
+        note.title = note.moveTagsOut(titleEdit.getText().toString().trim());
         // 內文裡如果還是打了 #標籤，存檔時搬到標籤區
         note.body = note.moveTagsOut(bodyEdit.getText().toString().trim());
         if (note.isEmpty()) {

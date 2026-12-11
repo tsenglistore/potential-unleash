@@ -11,13 +11,12 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 一則筆記：可以有標題、內文、一個連結（網址或影片）和幾張圖片。 */
+/** 一則筆記：標題、內文、圖片、標籤。 */
 final class Note {
 
     String id;
     String title = "";
     String body = "";
-    String url = "";
     final List<String> images = new ArrayList<>();   // 圖片檔名（存在 files/images/）
     final List<String> tags = new ArrayList<>();     // 標籤（不含 #），顯示在內文下方
     boolean principle;                               // 是否升級成「核心原則」
@@ -48,23 +47,12 @@ final class Note {
             String t = line.trim();
             if (!t.isEmpty()) return t.length() > 40 ? t.substring(0, 40) + "…" : t;
         }
-        if (!url.trim().isEmpty()) return url.trim();
         if (!images.isEmpty()) return "（圖片）";
         return "（未命名）";
     }
 
-    boolean hasUrl() { return !url.trim().isEmpty(); }
-
-    /** 連結是不是影片網站 */
-    boolean isVideo() {
-        String u = url.toLowerCase(Locale.ROOT);
-        return u.contains("youtube.com") || u.contains("youtu.be") || u.contains("tiktok.com")
-                || u.contains("vimeo.com") || u.contains("bilibili.com") || u.contains("b23.tv")
-                || u.contains("/reel") || u.contains("/video") || u.contains("twitch.tv");
-    }
-
     boolean isEmpty() {
-        return title.trim().isEmpty() && body.trim().isEmpty() && url.trim().isEmpty() && images.isEmpty();
+        return title.trim().isEmpty() && body.trim().isEmpty() && images.isEmpty();
     }
 
     // ------------------------------------------------------------------ 標籤
@@ -119,7 +107,6 @@ final class Note {
         o.put("id", id);
         o.put("title", title);
         o.put("body", body);
-        o.put("url", url);
         JSONArray imgs = new JSONArray();
         for (String s : images) imgs.put(s);
         o.put("images", imgs);
@@ -138,7 +125,7 @@ final class Note {
         n.id = o.optString("id", UUID.randomUUID().toString());
         n.title = o.optString("title", "");
         n.body = o.optString("body", "");
-        n.url = o.optString("url", "");
+        // 舊版的「連結」欄位已取消，讀到也不保留
         JSONArray imgs = o.optJSONArray("images");
         if (imgs != null) {
             for (int i = 0; i < imgs.length(); i++) {
@@ -152,6 +139,7 @@ final class Note {
         }
         // 舊版筆記的 #標籤 寫在內文裡：搬到標籤區
         n.body = n.moveTagsOut(n.body);
+        n.title = n.moveTagsOut(n.title);
         n.principle = o.optBoolean("principle", false);
         n.principleAt = o.optLong("principleAt", 0);
         n.created = o.optLong("created", System.currentTimeMillis());

@@ -127,6 +127,7 @@ public class MainActivity extends Activity {
 
     void selectTab(int tab) {
         if (tab != currentTab) {
+            if (notesPage != null && notesPage.isSelecting()) notesPage.exitSelection();
             currentTab = tab;
             for (int i = 0; i < pages.length; i++) {
                 pages[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
@@ -137,6 +138,10 @@ public class MainActivity extends Activity {
             topBar.title.setText(TITLES[tab]);
         }
         refreshCurrent();
+    }
+
+    void setFabVisible(boolean visible) {
+        fab.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     /** 從筆記裡點 #標籤 時，回到這裡顯示那個標籤的筆記 */
@@ -176,6 +181,10 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (currentTab == TAB_NOTES && notesPage.isSelecting()) {
+            notesPage.exitSelection();
+            return;
+        }
         if (currentTab == TAB_NOTES && notesPage.clearFilter()) return;
         if (currentTab != TAB_HOME) {
             selectTab(TAB_HOME);

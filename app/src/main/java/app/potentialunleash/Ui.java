@@ -109,7 +109,13 @@ final class Ui {
     }
 
     static View divider(Context c) {
-        View v = new View(c);
+        View v = new View(c) {
+            // 不管放在哪裡都只有 1px 高（避免被撐成大方塊）
+            @Override
+            protected void onMeasure(int w, int h) {
+                setMeasuredDimension(getDefaultSize(0, w), 1);
+            }
+        };
         v.setBackgroundColor(color(c, R.color.divider));
         v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
         return v;

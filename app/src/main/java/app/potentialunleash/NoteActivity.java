@@ -120,7 +120,6 @@ public class NoteActivity extends Activity {
         dl.topMargin = Ui.dp(this, 6);
         column.addView(date, dl);
 
-        if (note.hasUrl()) column.addView(linkCard(), spaced(16));
         if (!note.images.isEmpty()) column.addView(imageStrip(), spaced(16));
 
         if (!note.body.trim().isEmpty()) {
@@ -136,7 +135,7 @@ public class NoteActivity extends Activity {
             FlowLayout flow = new FlowLayout(this);
             for (String t : tags) {
                 TextView chip = Ui.chip(this, "#" + t, false);
-                chip.setOnClickListener(v -> MainActivity.openTag(this, t));
+                chip.setOnClickListener(v -> tagMenu(t));
                 flow.addView(chip);
             }
             column.addView(flow, spaced(20));
@@ -153,6 +152,22 @@ public class NoteActivity extends Activity {
                 column.addView(row, Ui.matchWrap());
             }
         }
+    }
+
+    /** 點標籤：看同標籤的筆記，或從這則筆記移除 */
+    private void tagMenu(String tag) {
+        new AlertDialog.Builder(this)
+                .setTitle("#" + tag)
+                .setItems(new String[]{"查看這個標籤的所有筆記", "從這則筆記移除"}, (d, which) -> {
+                    if (which == 0) {
+                        MainActivity.openTag(this, tag);
+                    } else {
+                        note.tags.remove(tag);
+                        NoteStore.save(this, note);
+                        render();
+                    }
+                })
+                .show();
     }
 
     private LinearLayout.LayoutParams spaced(int topDp) {
@@ -189,33 +204,7 @@ public class NoteActivity extends Activity {
                 .show();
     }
 
-    // ------------------------------------------------------------------ 連結卡片
-
-    private View linkCard() {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        int p = Ui.dp(this, 12);
-        card.setPadding(p, p, p, p);
-        card.setBackground(Ui.round(Ui.color(this, R.color.accent_soft), Ui.dp(this, 12)));
-        card.setForeground(Ui.selectable(this));
-
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(note.isVideo() ? R.drawable.ic_play : R.drawable.ic_link);
-        icon.setImageTintList(ColorStateList.valueOf(Ui.color(this, R.color.accent)));
-        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24));
-        il.setMarginEnd(Ui.dp(this, 12));
-        card.addView(icon, il);
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(Ui.text(this, note.isVideo() ? "觀看影片" : "開啟連結", 14, R.color.accent, true));
-        texts.addView(Ui.oneLine(Ui.text(this, note.url.trim(), 12, R.color.text_secondary, false)));
-        card.addView(texts, Ui.weight1());
-
-        card.setOnClickListener(v -> openUrl(note.url.trim()));
-        return card;
-    }
+    // ------------------------------------------------------------------ 網址
 
     private void openUrl(String url) {
         try {
