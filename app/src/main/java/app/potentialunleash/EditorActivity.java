@@ -118,7 +118,7 @@ public class EditorActivity extends Activity {
             imageScroll.addView(imageRow);
             column.addView(imageScroll, fieldParams(8));
 
-            bodyEdit = field("寫下你學到的觀念、想法、重點……\n\n用 [[筆記標題]] 連到其他筆記", false);
+            bodyEdit = field("寫下你學到的觀念、想法、重點……", false);
             bodyEdit.setMinLines(8);
             bodyEdit.setText(note.body);
             column.addView(bodyEdit, fieldParams(8));
@@ -196,7 +196,6 @@ public class EditorActivity extends Activity {
         if (!whoamiMode) {
             row.addView(Ui.iconButton(this, R.drawable.ic_image, R.color.icon, "加入圖片", v -> pickImages()));
             row.addView(Ui.iconButton(this, R.drawable.ic_tag, R.color.icon, "加入標籤", v -> addTag()));
-            row.addView(Ui.iconButton(this, R.drawable.ic_link, R.color.icon, "連到其他筆記", v -> insertLink()));
             View spacer = new View(this);
             row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
             principleToggle = Ui.text(this, "", 13, R.color.gold, true);
@@ -344,25 +343,6 @@ public class EditorActivity extends Activity {
         dialog.show();
         input.requestFocus();
         main.postDelayed(() -> showKeyboard(input), 150);
-    }
-
-    private void insertLink() {
-        List<String> titles = new ArrayList<>();
-        for (Note n : NoteStore.all(this)) {
-            if (!n.id.equals(note.id)) titles.add(n.displayTitle());
-        }
-        Collections.sort(titles);
-        if (titles.isEmpty()) {
-            Toast.makeText(this, "還沒有其他筆記可以連。也可以直接打 [[筆記標題]]", Toast.LENGTH_LONG).show();
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("連到哪一則筆記？")
-                .setItems(titles.toArray(new String[0]), (d, which) -> {
-                    String prefix = needsSpaceBefore(bodyEdit) ? " " : "";
-                    insertAtCursor(bodyEdit, prefix + "[[" + titles.get(which) + "]] ");
-                })
-                .show();
     }
 
     private static boolean needsSpaceBefore(EditText e) {

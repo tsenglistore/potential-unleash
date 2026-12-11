@@ -35,7 +35,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 
-/** 看一則筆記：可點 #標籤、[[連結]]、網址；右上角可升級成核心原則、編輯、刪除。 */
+/** 看一則筆記：可點網址與標籤；右上角可升級成核心原則、編輯、刪除。 */
 public class NoteActivity extends Activity {
 
     static final String EXTRA_ID = "id";
@@ -139,18 +139,6 @@ public class NoteActivity extends Activity {
                 flow.addView(chip);
             }
             column.addView(flow, spaced(20));
-        }
-
-        List<Note> back = NoteStore.backlinks(this, note);
-        if (!back.isEmpty()) {
-            column.addView(Ui.text(this, "連到這則筆記的", 14, R.color.text_secondary, true), spaced(28));
-            for (Note b : back) {
-                TextView row = Ui.oneLine(Ui.text(this, "↩ " + b.displayTitle(), 15, R.color.accent, false));
-                row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-                row.setBackground(Ui.selectable(this));
-                row.setOnClickListener(v -> open(this, b.id));
-                column.addView(row, Ui.matchWrap());
-            }
         }
     }
 
@@ -294,28 +282,11 @@ public class NoteActivity extends Activity {
 
     // ------------------------------------------------------------------ 內文
 
-    /** 網址、#標籤、[[連結]] 都可以點 */
+    /** 網址、#標籤 可以點 */
     private CharSequence richBody(String body) {
         SpannableString s = new SpannableString(body);
         Linkify.addLinks(s, Linkify.WEB_URLS);
         int accent = Ui.color(this, R.color.accent);
-
-        Matcher m = NoteStore.LINK.matcher(body);
-        while (m.find()) {
-            String target = m.group(1).trim();
-            boolean exists = NoteStore.findByTitle(this, target) != null;
-            s.setSpan(new ClickableSpan() {
-                @Override
-                public void onClick(View widget) { openLink(target); }
-
-                @Override
-                public void updateDrawState(TextPaint ds) {
-                    ds.setColor(exists ? accent : Ui.color(NoteActivity.this, R.color.text_secondary));
-                    ds.setUnderlineText(true);
-                    ds.setFakeBoldText(exists);
-                }
-            }, m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
 
         Matcher t = NoteStore.TAG.matcher(body);
         while (t.find()) {
@@ -338,20 +309,5 @@ public class NoteActivity extends Activity {
 
     private static boolean insideUrl(SpannableString s, int pos) {
         return s.getSpans(pos, pos + 1, android.text.style.URLSpan.class).length > 0;
-    }
-
-    private void openLink(String title) {
-        Note target = NoteStore.findByTitle(this, title);
-        if (target != null) {
-            open(this, target.id);
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("還沒有這則筆記")
-                .setMessage("找不到標題是「" + title + "」的筆記，要現在新增嗎？")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("新增", (d, w) -> startActivity(new Intent(this, EditorActivity.class)
-                        .putExtra(EditorActivity.EXTRA_TITLE, title)))
-                .show();
     }
 }
