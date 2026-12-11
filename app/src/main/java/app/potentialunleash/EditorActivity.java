@@ -33,9 +33,7 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -66,8 +64,6 @@ public class EditorActivity extends Activity {
     private EditText titleEdit;
     private RichEditText bodyEdit;
     private int imgWidth;
-    private int unsupportedImages;
-    private String unsupportedExample = "";
     private HorizontalScrollView tagScroll;
     private LinearLayout tagFlow;
     private TextView principleToggle;
@@ -122,17 +118,11 @@ public class EditorActivity extends Activity {
             column.addView(titleEdit, fieldParams(4));
 
             imgWidth = RichText.contentWidth(this);
-            bodyEdit = (RichEditText) field("寫下你學到的觀念、想法、重點……\n\n可以直接貼上圖片和有格式的文字", false);
+            bodyEdit = (RichEditText) field("寫下你學到的觀念、想法、重點……", false);
             bodyEdit.setMinLines(8);
             // 內文是圖文穿插：圖片就在文字之間
             bodyEdit.setText(RichText.fromHtml(this, note.bodyHtml, imgWidth));
-            bodyEdit.pasteListener = new RichEditText.PasteListener() {
-                @Override
-                public boolean onPaste(ClipData clip) { return handlePaste(clip); }
-
-                @Override
-                public void onImageData(byte[] data) { importData(data); }
-            };
+            bodyEdit.pasteListener = this::handlePaste;
             column.addView(bodyEdit, fieldParams(8));
 
             // 標籤區固定在工具列上方（鍵盤打開也看得到），見下面 tagBar()
@@ -405,8 +395,7 @@ public class EditorActivity extends Activity {
                 for (String n : names) at = RichText.insertImage(this, ed, at, n, imgWidth);
                 bodyEdit.setSelection(Math.min(at, ed.length()));
                 if (names.size() < uris.size()) {
-                    Toast.makeText(this, (uris.size() - names.size()) + " 張圖片讀取失敗：" + ImageUtil.lastError,
-                            Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, (uris.size() - names.size()) + " 張圖片讀取失敗", Toast.LENGTH_SHORT).show();
                 }
             });
         }).start();
@@ -414,229 +403,38 @@ public class EditorActivity extends Activity {
 
     // ------------------------------------------------------------------ 貼上
 
-    /** 長按「貼上」：圖片插在游標處；網頁、文件複製的格式照原樣保留 */
+    /** 長按「貼上」：文字照原本的格式貼上（粗體、顏色、標題、連結等），不含圖片 */
     private boolean handlePaste(ClipData clip) {
         Editable e = bodyEdit.getText();
         int a = Math.max(0, bodyEdit.getSelectionStart()), b = Math.max(0, bodyEdit.getSelectionEnd());
         int at = Math.min(a, b);
         if (Math.max(a, b) > at) e.delete(at, Math.max(a, b));
-        List<Uri> imageUris = new ArrayList<>();
-        Map<String, String> downloads = new LinkedHashMap<>();
         for (int i = 0; i < clip.getItemCount(); i++) {
             ClipData.Item item = clip.getItemAt(i);
-            Uri u = item.getUri();
-            boolean hasText = item.getHtmlText() != null || item.getText() != null;
-            if (u != null && isImage(clip, u, hasText)) {
-                imageUris.add(u);
-                if (!hasText) continue;
-            }
             CharSequence piece;
-            if (item.getHtmlText() != null) piece = pastedHtml(item.getHtmlText(), downloads);
-            else piece = item.coerceToStyledText(this);
+            if (item.getHtmlText() != null) piece = pastedHtml(item.getHtmlText());
+            else if (item.getText() != null) piece = item.coerceToStyledText(this);
+            else continue;
             if (piece == null || piece.length() == 0) continue;
             e.insert(at, piece);
             at += piece.length();
         }
         bodyEdit.setSelection(Math.min(at, e.length()));
-        if (imageUris.isEmpty() && downloads.isEmpty() && clip.getDescription() != null
-                && clip.getDescription().hasMimeType("image/*")) {
-            Toast.makeText(this, "剪貼簿有圖片但讀不到（" + describe(clip) + "）", Toast.LENGTH_LONG).show();
-        }
-        if (!imageUris.isEmpty()) importUris(imageUris);
-        if (!downloads.isEmpty()) downloadImages(downloads);
-        if (unsupportedImages > 0) {
-            Toast.makeText(this, unsupportedImages + " 張圖片的來源讀不到：" + unsupportedExample, Toast.LENGTH_LONG).show();
-            unsupportedImages = 0;
-        }
         return true;
     }
 
-    /** 這個檔案網址是不是圖片；有附文字時只有確定是圖片才算 */
-    private boolean isImage(ClipData clip, Uri u, boolean hasText) {
-        String type = null;
-        try {
-            type = getContentResolver().getType(ImageUtil.fixUri(u));
-        } catch (Exception ignored) {
-        }
-        if (type != null && type.startsWith("image/")) return true;
-        if (hasText) return false;
-        if (type == null) return true;   // 讀不到類型：先當圖片試
-        return !type.startsWith("text/") && clip.getDescription().hasMimeType("image/*");
-    }
-
-    /** 剪貼簿裡有什麼（找不到圖片時顯示，方便查原因） */
-    private static String describe(ClipData clip) {
-        StringBuilder b = new StringBuilder();
-        android.content.ClipDescription d = clip.getDescription();
-        for (int i = 0; d != null && i < d.getMimeTypeCount(); i++) b.append(i == 0 ? "" : ", ").append(d.getMimeType(i));
-        b.append("；").append(clip.getItemCount()).append(" 項");
-        if (clip.getItemCount() > 0) {
-            ClipData.Item it = clip.getItemAt(0);
-            if (it.getUri() != null) b.append("，有檔案網址");
-            if (it.getHtmlText() != null) b.append("，有格式文字");
-            else if (it.getText() != null) b.append("，有文字");
-        }
-        return b.toString();
-    }
-
-    /** 鍵盤送進來的圖片資料：存進 App 後插在游標處 */
-    private void importData(byte[] data) {
-        importing++;
-        Context app = getApplicationContext();
-        new Thread(() -> {
-            String name = ImageUtil.importBytes(app, data);
-            main.post(() -> {
-                importing--;
-                if (name == null) {
-                    Toast.makeText(this, "這張圖片讀取失敗：" + ImageUtil.lastError, Toast.LENGTH_LONG).show();
-                    return;
-                }
-                if (isFinishing() || isDestroyed()) {
-                    ImageUtil.deleteImage(this, name);
-                    return;
-                }
-                addedImages.add(name);
-                Editable ed = bodyEdit.getText();
-                int at = RichText.insertImage(this, ed, Math.max(bodyEdit.getSelectionEnd(), 0), name, imgWidth);
-                bodyEdit.setSelection(Math.min(at, ed.length()));
-            });
-        }).start();
-    }
-
-    /** 網頁複製來的 HTML：保留格式，裡面的圖片先放灰色方塊，背景下載完再換上 */
-    private CharSequence pastedHtml(String html, Map<String, String> downloads) {
-        SpannableStringBuilder b = new SpannableStringBuilder(Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY,
-                src -> RichText.placeholder(this, imgWidth), null));
-        RichText.trim(b);
+    /** HTML 轉成有格式的文字；裡面的圖片拿掉 */
+    private CharSequence pastedHtml(String html) {
+        SpannableStringBuilder b = new SpannableStringBuilder(Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY, null, null));
         ImageSpan[] spans = b.getSpans(0, b.length(), ImageSpan.class);
         java.util.Arrays.sort(spans, (x, y) -> Integer.compare(b.getSpanStart(y), b.getSpanStart(x)));
         for (ImageSpan sp : spans) {
-            String src = sp.getSource();
             int st = b.getSpanStart(sp), en = b.getSpanEnd(sp);
             b.removeSpan(sp);
-            if (src == null || !(src.startsWith("http") || src.startsWith("data:image")
-                    || src.startsWith("content://") || src.startsWith("file://"))) {
-                b.delete(st, en);
-                unsupportedImages++;
-                unsupportedExample = src == null ? "（沒有來源）" : src.substring(0, Math.min(40, src.length()));
-                continue;
-            }
-            String key = RichText.PENDING + java.util.UUID.randomUUID();
-            b.setSpan(new ImageSpan(RichText.placeholder(this, imgWidth), key), st, en,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            downloads.put(key, src);
+            b.delete(st, en);
         }
+        RichText.trim(b);
         return b;
-    }
-
-    private static final int REQ_MEDIA = 3;
-    private Map<String, String> waitingForPermission;
-
-    private static String photoPermission() {
-        return android.os.Build.VERSION.SDK_INT >= 33 ? android.Manifest.permission.READ_MEDIA_IMAGES
-                : android.Manifest.permission.READ_EXTERNAL_STORAGE;
-    }
-
-    /** 有圖片在手機相簿（media）裡、又還沒有讀取相片權限 */
-    private boolean needsPhotoPermission(Map<String, String> jobs) {
-        if (checkSelfPermission(photoPermission()) == android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
-        for (String src : jobs.values()) {
-            if (src.startsWith("content://") && "media".equals(ImageUtil.fixUriString(src).getAuthority())) return true;
-        }
-        return false;
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == REQ_MEDIA && waitingForPermission != null) {
-            Map<String, String> jobs = waitingForPermission;
-            waitingForPermission = null;
-            importing--;
-            startDownloads(jobs);   // 沒給權限也試一次，失敗會顯示原因
-        }
-    }
-
-    private void downloadImages(Map<String, String> jobs) {
-        if (needsPhotoPermission(jobs)) {
-            importing++;   // 等權限期間不能存檔
-            waitingForPermission = jobs;
-            Toast.makeText(this, "貼上的圖片在手機相簿裡，需要允許讀取相片", Toast.LENGTH_LONG).show();
-            requestPermissions(new String[]{photoPermission()}, REQ_MEDIA);
-            return;
-        }
-        startDownloads(jobs);
-    }
-
-    private void startDownloads(Map<String, String> jobs) {
-        importing++;
-        Context app = getApplicationContext();
-        new Thread(() -> {
-            int failed = 0;
-            for (Map.Entry<String, String> job : jobs.entrySet()) {
-                byte[] data = fetchImage(job.getValue());
-                String name = data == null ? null : ImageUtil.importBytes(app, data);
-                if (name == null) failed++;
-                main.post(() -> replacePending(job.getKey(), name));
-            }
-            int f = failed;
-            main.post(() -> {
-                importing--;
-                if (f > 0) Toast.makeText(this, f + " 張圖片讀取失敗：" + ImageUtil.lastError, Toast.LENGTH_LONG).show();
-            });
-        }).start();
-    }
-
-    /** 灰色方塊換成下載好的圖；下載失敗就拿掉 */
-    private void replacePending(String key, String name) {
-        if (isFinishing() || isDestroyed()) {
-            if (name != null) ImageUtil.deleteImage(this, name);
-            return;
-        }
-        Editable e = bodyEdit.getText();
-        for (ImageSpan sp : e.getSpans(0, e.length(), ImageSpan.class)) {
-            if (!key.equals(sp.getSource())) continue;
-            int st = e.getSpanStart(sp), en = e.getSpanEnd(sp);
-            e.removeSpan(sp);
-            android.graphics.drawable.Drawable d = name == null ? null : RichText.imageDrawable(this, name, imgWidth);
-            if (d == null) {
-                e.delete(st, en);
-            } else {
-                e.setSpan(new ImageSpan(d, RichText.SRC + name), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                addedImages.add(name);
-            }
-            return;
-        }
-        if (name != null) ImageUtil.deleteImage(this, name);
-    }
-
-    private byte[] fetchImage(String src) {
-        try {
-            if (src.startsWith("content://") || src.startsWith("file://")) {
-                try (java.io.InputStream in = getContentResolver().openInputStream(ImageUtil.fixUriString(src))) {
-                    return in == null ? null : NoteStore.readAll(in);
-                }
-            }
-            if (src.startsWith("data:")) {
-                int comma = src.indexOf(',');
-                return comma < 0 ? null : android.util.Base64.decode(src.substring(comma + 1), android.util.Base64.DEFAULT);
-            }
-            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(src).openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(30000);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) PotentialUnleash");
-            try {
-                if (c.getResponseCode() >= 400) return null;
-                if (c.getContentLengthLong() > 20L * 1024 * 1024) return null;
-                return NoteStore.readAll(c.getInputStream());
-            } finally {
-                c.disconnect();
-            }
-        } catch (Exception e) {
-            ImageUtil.lastError = e.getClass().getSimpleName() + "（" + src.substring(0, Math.min(40, src.length())) + "…）";
-            return null;
-        }
     }
 
     // ------------------------------------------------------------------ 分享進來

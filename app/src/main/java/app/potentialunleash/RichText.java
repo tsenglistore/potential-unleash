@@ -23,7 +23,6 @@ import java.util.List;
 final class RichText {
 
     static final String SRC = "pu:";
-    static final String PENDING = "pending:";
     static final char OBJ = '￼';
 
     private RichText() {}
