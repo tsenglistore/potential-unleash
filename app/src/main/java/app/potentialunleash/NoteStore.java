@@ -44,6 +44,7 @@ final class NoteStore {
 
     private static final Object lock = new Object();
     private static List<Note> notes;
+    private static List<Idea> ideas;
     private static String whoami = "";
     private static long whoamiUpdated;
     private static final Map<String, Long> deleted = new HashMap<>();
@@ -58,6 +59,7 @@ final class NoteStore {
     private static void ensureLoaded(Context ctx) {
         if (notes != null) return;
         notes = new ArrayList<>();
+        ideas = new ArrayList<>();
         File f = new File(ctx.getFilesDir(), FILE);
         if (!f.exists()) return;
         try {
@@ -71,6 +73,14 @@ final class NoteStore {
 
     private static void readState(JSONObject o) {
         notes.clear();
+        ideas.clear();
+        JSONArray ia = o.optJSONArray("ideas");
+        if (ia != null) {
+            for (int i = 0; i < ia.length(); i++) {
+                JSONObject j = ia.optJSONObject(i);
+                if (j != null) ideas.add(Idea.fromJson(j));
+            }
+        }
         deleted.clear();
         JSONArray arr = o.optJSONArray("notes");
         if (arr != null) {
@@ -235,6 +245,64 @@ final class NoteStore {
         changed(ctx);
     }
 
+    // ------------------------------------------------------------------ 靈感
+
+    /** 全部靈感（最新的在前） */
+    static List<Idea> ideas(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<Idea> out = new ArrayList<>();
+            for (Idea i : ideas) out.add(i.copy());
+            Collections.sort(out, (a, b) -> Long.compare(b.created, a.created));
+            return out;
+        }
+    }
+
+    static Idea idea(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Idea i : ideas) if (i.id.equals(id)) return i.copy();
+            return null;
+        }
+    }
+
+    static void saveIdea(Context ctx, Idea idea) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            idea.updated = System.currentTimeMillis();
+            Idea copy = idea.copy();
+            boolean found = false;
+            for (int i = 0; i < ideas.size(); i++) {
+                if (ideas.get(i).id.equals(copy.id)) {
+                    ideas.set(i, copy);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) ideas.add(copy);
+            deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    static void deleteIdea(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            boolean removed = false;
+            for (Iterator<Idea> it = ideas.iterator(); it.hasNext(); ) {
+                if (it.next().id.equals(id)) {
+                    it.remove();
+                    removed = true;
+                }
+            }
+            if (!removed) return;
+            deleted.put(id, System.currentTimeMillis());
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
     static void delete(Context ctx, String id) {
         Note removed = null;
         synchronized (lock) {
@@ -339,6 +407,35 @@ final class NoteStore {
                 }
             }
             notes = new ArrayList<>(byId.values());
+            // 3b. 靈感（規則和筆記一樣：新的為準、刪除紀錄都套用）
+            Map<String, Idea> ideaById = new HashMap<>();
+            for (Idea i : ideas) ideaById.put(i.id, i);
+            JSONArray ia = o.optJSONArray("ideas");
+            if (ia != null) {
+                for (int k = 0; k < ia.length(); k++) {
+                    JSONObject j = ia.optJSONObject(k);
+                    if (j == null) continue;
+                    Idea r = Idea.fromJson(j);
+                    Long del = deleted.get(r.id);
+                    if (del != null && del >= r.updated) continue;
+                    Idea l = ideaById.get(r.id);
+                    if (l == null || r.updated > l.updated) {
+                        ideaById.put(r.id, r);
+                        changed = true;
+                    }
+                }
+            }
+            for (Iterator<Map.Entry<String, Idea>> it = ideaById.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<String, Idea> e = it.next();
+                Long del = deleted.get(e.getKey());
+                if (del != null && del >= e.getValue().updated) {
+                    it.remove();
+                    changed = true;
+                } else if (del != null) {
+                    deleted.remove(e.getKey());
+                }
+            }
+            ideas = new ArrayList<>(ideaById.values());
             // 4. 我是誰
             JSONObject w = o.optJSONObject("whoami");
             if (w != null && w.optLong("updated", 0) > whoamiUpdated) {
@@ -378,6 +475,9 @@ final class NoteStore {
         JSONArray arr = new JSONArray();
         for (Note n : notes) arr.put(n.toJson());
         o.put("notes", arr);
+        JSONArray ia = new JSONArray();
+        for (Idea i : ideas) ia.put(i.toJson());
+        o.put("ideas", ia);
         JSONObject w = new JSONObject();
         w.put("text", whoami);
         w.put("updated", whoamiUpdated);

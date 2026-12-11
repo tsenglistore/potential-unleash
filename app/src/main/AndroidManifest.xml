@@ -50,6 +50,12 @@
             android:name=".NoteActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
+        <!-- 靈感快速紀錄 -->
+        <activity
+            android:name=".IdeaActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
         <activity
             android:name=".SettingsActivity"
             android:exported="false" />
