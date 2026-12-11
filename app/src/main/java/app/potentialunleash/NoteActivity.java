@@ -20,6 +20,7 @@ import android.text.util.Linkify;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -232,7 +233,7 @@ public class NoteActivity extends Activity {
             img.setBackground(Ui.round(Ui.color(this, R.color.divider), Ui.dp(this, 12)));
             img.setClipToOutline(true);
             ImageUtil.load(img, name, size);
-            img.setOnClickListener(v -> showFull(name));
+            img.setOnClickListener(v -> showGallery(note.images.indexOf(name)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, single ? size * 3 / 4 : size);
             lp.setMarginEnd(Ui.dp(this, 8));
             row.addView(img, lp);
@@ -241,15 +242,55 @@ public class NoteActivity extends Activity {
         return scroll;
     }
 
-    private void showFull(String name) {
+    /** 全螢幕看圖：兩指縮放、點兩下放大、左右滑換圖、往下滑關閉 */
+    private void showGallery(int start) {
         Dialog d = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        ImageView img = new ImageView(this);
-        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        img.setBackgroundColor(Color.BLACK);
-        ImageUtil.load(img, name, 2048);
-        img.setOnClickListener(v -> d.dismiss());
-        d.setContentView(img);
-        if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+
+        ZoomGalleryView gallery = new ZoomGalleryView(this);
+        root.addView(gallery, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TextView counter = Ui.text(this, "", 14, android.R.color.white, true);
+        counter.setTextColor(0xFFFFFFFF);
+        counter.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        counter.setBackground(Ui.round(0x66000000, Ui.dp(this, 14)));
+        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        cl.topMargin = Ui.dp(this, 40);
+        root.addView(counter, cl);
+
+        ImageView close = Ui.iconButton(this, R.drawable.ic_close, android.R.color.white, "關閉", v -> d.dismiss());
+        close.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
+        close.setBackground(Ui.round(0x66000000, Ui.dp(this, 24)));
+        FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48),
+                Gravity.TOP | Gravity.END);
+        xl.setMargins(0, Ui.dp(this, 32), Ui.dp(this, 12), 0);
+        root.addView(close, xl);
+
+        gallery.listener = new ZoomGalleryView.Listener() {
+            @Override
+            public void onPageChanged(int index, int count) {
+                counter.setText((index + 1) + " / " + count);
+                counter.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
+            }
+
+            @Override
+            public void onDismiss() { d.dismiss(); }
+
+            @Override
+            public void onDismissProgress(float p) {
+                int alpha = Math.round(255 * (1f - p * 0.85f));
+                root.setBackgroundColor(Color.argb(alpha, 0, 0, 0));
+                counter.setAlpha(1f - p);
+                close.setAlpha(1f - p);
+            }
+        };
+        gallery.setImages(note.images, Math.max(0, start));
+
+        d.setContentView(root);
+        if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         d.show();
     }
 

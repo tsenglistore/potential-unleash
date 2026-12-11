@@ -94,6 +94,23 @@ final class ImageUtil {
         });
     }
 
+    /** 在背景載入大圖，載好後在主執行緒回呼（全螢幕檢視用） */
+    static void loadLarge(Context context, String name, java.util.function.Consumer<Bitmap> done) {
+        String key = name + "@large";
+        Bitmap hit = cache.get(key);
+        if (hit != null) {
+            done.accept(hit);
+            return;
+        }
+        Context ctx = context.getApplicationContext();
+        worker.execute(() -> {
+            Bitmap b = decode(file(ctx, name), 2048);
+            if (b == null) return;
+            cache.put(key, b);
+            main.post(() -> done.accept(b));
+        });
+    }
+
     private static Bitmap decode(File f, int target) {
         if (!f.exists()) return null;
         BitmapFactory.Options o = new BitmapFactory.Options();
