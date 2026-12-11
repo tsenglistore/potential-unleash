@@ -8,14 +8,15 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.List;
-import java.util.Map;
 
-/** 首頁「精華」：我是誰、核心原則、知識地圖總覽。 */
+/** 首頁「精華」：我是誰（預設只顯示前 3 行）、核心原則。 */
 final class HomePage {
 
     final ScrollView view;
     private final MainActivity a;
     private final LinearLayout column;
+    private static final int WHOAMI_LINES = 3;
+    private boolean whoamiExpanded;
 
     HomePage(MainActivity a) {
         this.a = a;
@@ -31,7 +32,6 @@ final class HomePage {
         column.removeAllViews();
         column.addView(whoamiCard());
         column.addView(principlesCard());
-        column.addView(mapCard());
     }
 
     // ------------------------------------------------------------------ 我是誰
@@ -58,6 +58,18 @@ final class HomePage {
         card.addView(body, lp);
 
         if (!text.isEmpty()) {
+            // 超過 3 行就先收起來，點「展開」看全部
+            TextView toggle = Ui.text(a, "", 14, R.color.accent, true);
+            toggle.setPadding(0, Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 4));
+            toggle.setBackground(Ui.selectable(a));
+            toggle.setVisibility(View.GONE);
+            toggle.setOnClickListener(v -> {
+                whoamiExpanded = !whoamiExpanded;
+                applyWhoamiCollapse(body, toggle);
+            });
+            card.addView(toggle, Ui.wrap());
+            body.post(() -> applyWhoamiCollapse(body, toggle));
+
             TextView when = Ui.text(a, "最後更新：" + Ui.ago(NoteStore.whoamiUpdated(a)), 12,
                     R.color.text_secondary, false);
             LinearLayout.LayoutParams wl = Ui.matchWrap();
@@ -65,6 +77,23 @@ final class HomePage {
             card.addView(when, wl);
         }
         return card;
+    }
+
+    private void applyWhoamiCollapse(TextView body, TextView toggle) {
+        body.setMaxLines(Integer.MAX_VALUE);
+        body.setEllipsize(null);
+        if (body.getLineCount() <= WHOAMI_LINES) {
+            toggle.setVisibility(View.GONE);
+            return;
+        }
+        toggle.setVisibility(View.VISIBLE);
+        if (whoamiExpanded) {
+            toggle.setText("收合 ▴");
+        } else {
+            body.setMaxLines(WHOAMI_LINES);
+            body.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            toggle.setText("展開 ▾");
+        }
     }
 
     // ------------------------------------------------------------------ 核心原則
@@ -122,46 +151,6 @@ final class HomePage {
             if (!t.isEmpty()) return t;
         }
         return "";
-    }
-
-    // ------------------------------------------------------------------ 知識地圖總覽
-
-    private View mapCard() {
-        LinearLayout card = Ui.card(a);
-        card.addView(header("知識地圖", "查看完整地圖", v -> a.selectTab(MainActivity.TAB_MAP)));
-
-        int notes = NoteStore.all(a).size();
-        Map<String, Integer> tags = NoteStore.tagCounts(a);
-        int links = NoteStore.linkCount(a);
-        TextView stats = Ui.text(a, notes + " 則筆記 · " + tags.size() + " 個標籤 · " + links + " 條連結",
-                14, R.color.text_secondary, false);
-        LinearLayout.LayoutParams sl = Ui.matchWrap();
-        sl.topMargin = Ui.dp(a, 6);
-        card.addView(stats, sl);
-
-        if (tags.isEmpty()) {
-            TextView hint = Ui.text(a, notes == 0
-                            ? "按右下角的＋寫下第一則筆記，或在其他 App 按「分享」→「潛能解放」收藏內容。"
-                            : "在筆記裡寫 #標籤 來分類，用 [[筆記標題]] 把筆記連起來，地圖就會長出來。",
-                    14, R.color.text_secondary, false);
-            LinearLayout.LayoutParams hl = Ui.matchWrap();
-            hl.topMargin = Ui.dp(a, 10);
-            card.addView(hint, hl);
-            return card;
-        }
-        FlowLayout flow = new FlowLayout(a);
-        int shown = 0;
-        for (Map.Entry<String, Integer> e : tags.entrySet()) {
-            if (shown++ >= 12) break;
-            TextView chip = Ui.chip(a, "#" + e.getKey() + "  " + e.getValue(), false);
-            String tag = e.getKey();
-            chip.setOnClickListener(v -> a.showTag(tag));
-            flow.addView(chip);
-        }
-        LinearLayout.LayoutParams fl = Ui.matchWrap();
-        fl.topMargin = Ui.dp(a, 12);
-        card.addView(flow, fl);
-        return card;
     }
 
     // ------------------------------------------------------------------

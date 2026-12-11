@@ -15,6 +15,4 @@
     <color name="nav_bg">#17171C</color>
     <color name="nav_item">#7C7C88</color>
     <color name="error">#FF6B6B</color>
-    <color name="graph_bg">#121218</color>
-    <color name="graph_edge">#40FFFFFF</color>
 </resources>

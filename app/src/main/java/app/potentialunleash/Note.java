@@ -38,7 +38,7 @@ final class Note {
         }
     }
 
-    /** 列表、地圖上顯示的名稱：沒寫標題就用內文第一行 */
+    /** 列表上顯示的名稱：沒寫標題就用內文第一行 */
     String displayTitle() {
         if (!title.trim().isEmpty()) return title.trim();
         for (String line : body.split("\n")) {

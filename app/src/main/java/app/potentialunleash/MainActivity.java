@@ -14,28 +14,26 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** 主畫面：底部三個分頁「精華／筆記／地圖」。 */
+/** 主畫面：底部兩個分頁「精華／筆記」。 */
 public class MainActivity extends Activity {
 
     static final String EXTRA_TAG = "tag";
 
     static final int TAB_HOME = 0;
     static final int TAB_NOTES = 1;
-    static final int TAB_MAP = 2;
-    private static final String[] TITLES = {"潛能解放", "我的筆記", "知識地圖"};
-    private static final String[] NAV_LABELS = {"精華", "筆記", "地圖"};
-    private static final int[] NAV_ICONS = {R.drawable.ic_home, R.drawable.ic_notes, R.drawable.ic_map};
+    private static final String[] TITLES = {"潛能解放", "我的筆記"};
+    private static final String[] NAV_LABELS = {"精華", "筆記"};
+    private static final int[] NAV_ICONS = {R.drawable.ic_home, R.drawable.ic_notes};
 
     private Ui.TopBar topBar;
-    private final View[] pages = new View[3];
-    private final ImageView[] navIcons = new ImageView[3];
-    private final TextView[] navTexts = new TextView[3];
+    private final View[] pages = new View[2];
+    private final ImageView[] navIcons = new ImageView[2];
+    private final TextView[] navTexts = new TextView[2];
     private ImageView fab;
     private int currentTab = -1;
 
     HomePage homePage;
     NotesPage notesPage;
-    MapPage mapPage;
 
     private final Runnable onDataChanged = this::refreshCurrent;
 
@@ -59,10 +57,8 @@ public class MainActivity extends Activity {
 
         homePage = new HomePage(this);
         notesPage = new NotesPage(this);
-        mapPage = new MapPage(this);
         pages[TAB_HOME] = homePage.view;
         pages[TAB_NOTES] = notesPage.view;
-        pages[TAB_MAP] = mapPage.view;
         for (View p : pages) content.addView(p, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -108,7 +104,7 @@ public class MainActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setBackgroundColor(Ui.color(this, R.color.nav_bg));
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < NAV_LABELS.length; i++) {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
@@ -139,7 +135,6 @@ public class MainActivity extends Activity {
                 navTexts[i].setTextColor(c);
             }
             topBar.title.setText(TITLES[tab]);
-            fab.setVisibility(tab == TAB_MAP ? View.GONE : View.VISIBLE);
         }
         refreshCurrent();
     }
@@ -153,7 +148,6 @@ public class MainActivity extends Activity {
     private void refreshCurrent() {
         if (currentTab == TAB_HOME) homePage.refresh();
         else if (currentTab == TAB_NOTES) notesPage.refresh();
-        else if (currentTab == TAB_MAP) mapPage.refresh();
     }
 
     @Override
