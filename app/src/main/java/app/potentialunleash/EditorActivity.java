@@ -124,7 +124,13 @@ public class EditorActivity extends Activity {
             bodyEdit.setMinLines(8);
             // 內文是圖文穿插：圖片就在文字之間
             bodyEdit.setText(RichText.fromHtml(this, note.bodyHtml, imgWidth));
-            bodyEdit.pasteListener = this::handlePaste;
+            bodyEdit.pasteListener = new RichEditText.PasteListener() {
+                @Override
+                public boolean onPaste(ClipData clip) { return handlePaste(clip); }
+
+                @Override
+                public void onImageData(byte[] data) { importData(data); }
+            };
             column.addView(bodyEdit, fieldParams(8));
 
             // 標籤區固定在工具列上方（鍵盤打開也看得到），見下面 tagBar()
@@ -416,12 +422,9 @@ public class EditorActivity extends Activity {
         for (int i = 0; i < clip.getItemCount(); i++) {
             ClipData.Item item = clip.getItemAt(i);
             Uri u = item.getUri();
-            if (u != null && item.getHtmlText() == null && item.getText() == null) {
-                String type = getContentResolver().getType(u);
-                if (type == null || type.startsWith("image/")) {
-                    imageUris.add(u);
-                    continue;
-                }
+            if (u != null && isImage(clip, u)) {
+                imageUris.add(u);
+                continue;
             }
             CharSequence piece;
             if (item.getHtmlText() != null) piece = pastedHtml(item.getHtmlText(), downloads);
@@ -434,6 +437,39 @@ public class EditorActivity extends Activity {
         if (!imageUris.isEmpty()) importUris(imageUris);
         if (!downloads.isEmpty()) downloadImages(downloads);
         return true;
+    }
+
+    private boolean isImage(ClipData clip, Uri u) {
+        try {
+            String type = getContentResolver().getType(u);
+            if (type != null) return type.startsWith("image/");
+        } catch (Exception ignored) {
+        }
+        return clip.getDescription() != null && clip.getDescription().hasMimeType("image/*");
+    }
+
+    /** 鍵盤送進來的圖片資料：存進 App 後插在游標處 */
+    private void importData(byte[] data) {
+        importing++;
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            String name = ImageUtil.importBytes(app, data);
+            main.post(() -> {
+                importing--;
+                if (name == null) {
+                    Toast.makeText(this, "這張圖片讀取失敗", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (isFinishing() || isDestroyed()) {
+                    ImageUtil.deleteImage(this, name);
+                    return;
+                }
+                addedImages.add(name);
+                Editable ed = bodyEdit.getText();
+                int at = RichText.insertImage(this, ed, Math.max(bodyEdit.getSelectionEnd(), 0), name, imgWidth);
+                bodyEdit.setSelection(Math.min(at, ed.length()));
+            });
+        }).start();
     }
 
     /** 網頁複製來的 HTML：保留格式，裡面的圖片先放灰色方塊，背景下載完再換上 */
