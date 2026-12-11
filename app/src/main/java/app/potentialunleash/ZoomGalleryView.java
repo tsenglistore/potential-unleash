@@ -173,6 +173,17 @@ final class ZoomGalleryView extends View {
         dismissY = 0;
     }
 
+    /** 轉成橫向／直向時，畫面大小改變：取消動畫並重新塞滿畫面 */
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        cancelAnim();
+        dragMode = 0;
+        resetZoom();
+        if (listener != null) listener.onDismissProgress(0);
+        invalidate();
+    }
+
     // ------------------------------------------------------------------ 觸控
 
     @Override

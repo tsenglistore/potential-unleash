@@ -89,6 +89,13 @@ public class NoteActivity extends Activity {
         render();
     }
 
+    /** 轉向時重新排版（單張圖片的寬度跟著螢幕變） */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (note != null) render();
+    }
+
     private void render() {
         column.removeAllViews();
         updateStar();
@@ -226,7 +233,9 @@ public class NoteActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         boolean single = note.images.size() == 1;
-        int size = single ? getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40) : Ui.dp(this, 160);
+        // 橫向時單張圖片不要大到佔滿整個畫面
+        int size = single ? Math.min(getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40), Ui.dp(this, 420))
+                : Ui.dp(this, 160);
         for (String name : note.images) {
             ImageView img = new ImageView(this);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);

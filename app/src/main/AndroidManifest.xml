@@ -45,8 +45,10 @@
             </intent-filter>
         </activity>
 
+        <!-- 轉橫向時不重建畫面，全螢幕看圖才不會被關掉 -->
         <activity
             android:name=".NoteActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
         <activity
             android:name=".SettingsActivity"
