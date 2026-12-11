@@ -147,10 +147,10 @@ final class NoteStore {
 
     // ------------------------------------------------------------------ 標籤與連結
 
-    /** 內文與標題裡的 #標籤（網址裡的 # 不算） */
+    /** 筆記的標籤（標籤區＋標題裡的 #標籤） */
     static Set<String> tagsOf(Note n) {
-        Set<String> out = new LinkedHashSet<>();
-        String text = URL.matcher(n.title + "\n" + n.body).replaceAll(" ");
+        Set<String> out = new LinkedHashSet<>(n.tags);
+        String text = URL.matcher(n.title).replaceAll(" ");
         Matcher m = TAG.matcher(text);
         while (m.find()) out.add(m.group(1));
         return out;

@@ -57,6 +57,7 @@ public class EditorActivity extends Activity {
 
     private EditText titleEdit, urlEdit, bodyEdit;
     private LinearLayout imageRow;
+    private FlowLayout tagFlow;
     private HorizontalScrollView imageScroll;
     private TextView principleToggle;
     private EditText lastFocused;
@@ -122,15 +123,22 @@ public class EditorActivity extends Activity {
             imageScroll.addView(imageRow);
             column.addView(imageScroll, fieldParams(8));
 
-            bodyEdit = field("寫下你學到的觀念、想法、重點……\n\n用 #標籤 分類（標籤後面空一格）\n用 [[筆記標題]] 連到其他筆記", false);
+            bodyEdit = field("寫下你學到的觀念、想法、重點……\n\n用 [[筆記標題]] 連到其他筆記", false);
             bodyEdit.setMinLines(8);
             bodyEdit.setText(note.body);
             column.addView(bodyEdit, fieldParams(8));
+
+            // 標籤區：放在內文下方，和內文分開
+            column.addView(Ui.divider(this), fieldParams(8));
+            column.addView(Ui.text(this, "標籤", 13, R.color.text_secondary, true), fieldParams(12));
+            tagFlow = new FlowLayout(this);
+            column.addView(tagFlow, fieldParams(8));
 
             String preTitle = in.getStringExtra(EXTRA_TITLE);
             if (isNew && preTitle != null) titleEdit.setText(preTitle);
             if (isNew) handleShare(in);
             renderImages();
+            renderTags();
         }
 
         root.addView(Ui.divider(this));
@@ -193,7 +201,7 @@ public class EditorActivity extends Activity {
         row.addView(Ui.iconButton(this, R.drawable.ic_mic, R.color.icon, "語音輸入", v -> startVoice()));
         if (!whoamiMode) {
             row.addView(Ui.iconButton(this, R.drawable.ic_image, R.color.icon, "加入圖片", v -> pickImages()));
-            row.addView(Ui.iconButton(this, R.drawable.ic_tag, R.color.icon, "插入標籤", v -> insertTag()));
+            row.addView(Ui.iconButton(this, R.drawable.ic_tag, R.color.icon, "加入標籤", v -> addTag()));
             row.addView(Ui.iconButton(this, R.drawable.ic_link, R.color.icon, "連到其他筆記", v -> insertLink()));
             View spacer = new View(this);
             row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -243,28 +251,82 @@ public class EditorActivity extends Activity {
 
     // ------------------------------------------------------------------ 標籤與連結
 
-    private void insertTag() {
-        List<String> tags = new ArrayList<>(NoteStore.tagCounts(this).keySet());
-        if (tags.isEmpty()) {
-            insertAtCursor(bodyEdit, needsSpaceBefore(bodyEdit) ? " #" : "#");
-            Toast.makeText(this, "輸入標籤名稱，後面空一格就完成", Toast.LENGTH_SHORT).show();
+    /** 標籤區：每個標籤一顆膠囊（點了可移除），最後是「＋ 標籤」 */
+    private void renderTags() {
+        if (tagFlow == null) return;
+        tagFlow.removeAllViews();
+        for (String t : new ArrayList<>(note.tags)) {
+            TextView chip = Ui.chip(this, "#" + t + "  ✕", false);
+            chip.setContentDescription("移除標籤 " + t);
+            chip.setOnClickListener(v -> {
+                note.tags.remove(t);
+                renderTags();
+            });
+            tagFlow.addView(chip);
+        }
+        TextView add = Ui.chip(this, "＋ 標籤", true);
+        add.setOnClickListener(v -> addTag());
+        tagFlow.addView(add);
+    }
+
+    /** 從用過的標籤選一個，或輸入新標籤 */
+    private void addTag() {
+        List<String> existing = new ArrayList<>();
+        for (String t : NoteStore.tagCounts(this).keySet()) if (!note.tags.contains(t)) existing.add(t);
+        if (existing.isEmpty()) {
+            newTagDialog();
             return;
         }
         List<String> items = new ArrayList<>();
         items.add("＋ 新標籤");
-        for (String t : tags) items.add("#" + t);
+        for (String t : existing) items.add("#" + t);
         new AlertDialog.Builder(this)
-                .setTitle("插入標籤")
+                .setTitle("加入標籤")
                 .setItems(items.toArray(new String[0]), (d, which) -> {
-                    String prefix = needsSpaceBefore(bodyEdit) ? " " : "";
                     if (which == 0) {
-                        insertAtCursor(bodyEdit, prefix + "#");
-                        showKeyboard(bodyEdit);
+                        newTagDialog();
                     } else {
-                        insertAtCursor(bodyEdit, prefix + items.get(which) + " ");
+                        note.addTag(existing.get(which - 1));
+                        renderTags();
                     }
                 })
                 .show();
+    }
+
+    private void newTagDialog() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("例如：行銷、生活、創業");
+        LinearLayout box = new LinearLayout(this);
+        int p = Ui.dp(this, 20);
+        box.setPadding(p, Ui.dp(this, 8), p, 0);
+        box.addView(input, Ui.matchWrap());
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("新標籤")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("加入", null)
+                .create();
+        dialog.setOnShowListener(x -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            // 可以一次輸入多個，用空白或逗號分開
+            boolean any = false;
+            for (String part : input.getText().toString().split("[,，、\\s]+")) {
+                String t = Note.cleanTag(part);
+                if (!t.isEmpty()) {
+                    note.addTag(t);
+                    any = true;
+                }
+            }
+            if (!any) {
+                input.setError("標籤只能有文字、數字、底線或連字號");
+                return;
+            }
+            renderTags();
+            dialog.dismiss();
+        }));
+        dialog.show();
+        input.requestFocus();
+        main.postDelayed(() -> showKeyboard(input), 150);
     }
 
     private void insertLink() {
@@ -394,6 +456,7 @@ public class EditorActivity extends Activity {
             if (subject != null && !subject.trim().isEmpty() && !text.equals(subject.trim())) {
                 titleEdit.setText(subject.trim());
             }
+            text = note.moveTagsOut(text);   // 分享進來的 #標籤 直接放到標籤區
             bodyEdit.setText(text.isEmpty() ? "" : text + "\n\n");
         } else if (subject != null) {
             titleEdit.setText(subject.trim());
@@ -447,7 +510,7 @@ public class EditorActivity extends Activity {
     private String snapshot() {
         if (whoamiMode) return bodyEdit.getText().toString();
         return titleEdit.getText() + "\u0000" + urlEdit.getText() + "\u0000" + bodyEdit.getText()
-                + "\u0000" + note.images + "\u0000" + note.principle;
+                + "\u0000" + note.images + "\u0000" + note.principle + "\u0000" + note.tags;
     }
 
     private boolean dirty() {
@@ -468,7 +531,8 @@ public class EditorActivity extends Activity {
         }
         note.title = titleEdit.getText().toString().trim();
         note.url = urlEdit.getText().toString().trim();
-        note.body = bodyEdit.getText().toString().trim();
+        // 內文裡如果還是打了 #標籤，存檔時搬到標籤區
+        note.body = note.moveTagsOut(bodyEdit.getText().toString().trim());
         if (note.isEmpty()) {
             Toast.makeText(this, "空白筆記不會儲存", Toast.LENGTH_SHORT).show();
             discard();

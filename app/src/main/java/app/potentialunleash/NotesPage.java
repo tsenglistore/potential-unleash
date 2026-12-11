@@ -142,7 +142,7 @@ final class NotesPage {
         for (Note n : NoteStore.all(a)) {
             if (tagFilter != null && !NoteStore.tagsOf(n).contains(tagFilter)) continue;
             if (!q.isEmpty()) {
-                String hay = (n.title + "\n" + n.body + "\n" + n.url).toLowerCase(Locale.ROOT);
+                String hay = (n.title + "\n" + n.body + "\n" + n.url + "\n" + n.tags).toLowerCase(Locale.ROOT);
                 if (!hay.contains(q)) continue;
             }
             out.add(n);
