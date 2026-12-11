@@ -43,31 +43,61 @@ final class ImageUtil {
     /** 把相簿／分享進來的圖片複製一份到 App 裡，回傳檔名；失敗回傳 null（請在背景執行緒呼叫） */
     static String importImage(Context ctx, Uri uri) {
         try {
-            ImageDecoder.Source src = ImageDecoder.createSource(ctx.getContentResolver(), uri);
-            Bitmap bmp = ImageDecoder.decodeBitmap(src, (decoder, info, s) -> {
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                Size size = info.getSize();
-                int w = size.getWidth(), h = size.getHeight();
-                int longest = Math.max(w, h);
-                if (longest > MAX_SIDE) {
-                    float k = MAX_SIDE / (float) longest;
-                    decoder.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
-                }
-            });
-            String name = UUID.randomUUID().toString() + ".jpg";
-            try (OutputStream out = new FileOutputStream(file(ctx, name))) {
-                bmp.compress(Bitmap.CompressFormat.JPEG, 85, out);
-            }
-            bmp.recycle();
-            return name;
+            return saveDecoded(ctx, ImageDecoder.createSource(ctx.getContentResolver(), uri));
         } catch (Exception e) {
             return null;
         }
     }
 
+    /** 把圖片資料（例如從網頁貼上、下載來的）存進 App，回傳檔名；失敗回傳 null（背景執行緒） */
+    static String importBytes(Context ctx, byte[] data) {
+        try {
+            ImageDecoder.Source src = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data));
+            return saveDecoded(ctx, src);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String saveDecoded(Context ctx, ImageDecoder.Source src) throws java.io.IOException {
+        Bitmap bmp = ImageDecoder.decodeBitmap(src, (decoder, info, s) -> {
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            Size size = info.getSize();
+            int w = size.getWidth(), h = size.getHeight();
+            int longest = Math.max(w, h);
+            if (longest > MAX_SIDE) {
+                float k = MAX_SIDE / (float) longest;
+                decoder.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+            }
+        });
+        String name = UUID.randomUUID().toString() + ".jpg";
+        try (OutputStream out = new FileOutputStream(file(ctx, name))) {
+            // 透明背景（PNG 截圖）轉 JPG 會變黑，先鋪白底
+            Bitmap flat = Bitmap.createBitmap(bmp.getWidth(), bmp.getHeight(), Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(flat);
+            c.drawColor(0xFFFFFFFF);
+            c.drawBitmap(bmp, 0, 0, null);
+            flat.compress(Bitmap.CompressFormat.JPEG, 85, out);
+            flat.recycle();
+        }
+        bmp.recycle();
+        return name;
+    }
+
+    /** 同步讀出一張縮到寬度 maxWidth 以內的圖（筆記內文裡的圖用） */
+    static Bitmap decodeForWidth(Context ctx, String name, int maxWidth) {
+        String key = name + "@w" + maxWidth;
+        Bitmap hit = cache.get(key);
+        if (hit != null) return hit;
+        Bitmap b = decode(file(ctx, name), maxWidth);
+        if (b != null) cache.put(key, b);
+        return b;
+    }
+
     static void deleteImage(Context ctx, String name) {
         cache.remove(name + "@small");
         cache.remove(name + "@large");
+        for (String k : cache.snapshot().keySet()) if (k.startsWith(name + "@w")) cache.remove(k);
         //noinspection ResultOfMethodCallIgnored
         file(ctx, name).delete();
     }

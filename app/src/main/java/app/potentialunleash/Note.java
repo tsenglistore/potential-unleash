@@ -11,13 +11,14 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 一則筆記：標題、內文、圖片、標籤。 */
+/** 一則筆記：標題、圖文穿插的內文、標籤。 */
 final class Note {
 
     String id;
     String title = "";
-    String body = "";
-    final List<String> images = new ArrayList<>();   // 圖片檔名（存在 files/images/）
+    String body = "";            // 純文字版（搜尋、列表預覽用）
+    String bodyHtml = "";        // 有格式、含內嵌圖片的內文（見 RichText）
+    final List<String> images = new ArrayList<>();   // 內文裡用到的圖片檔名（存在 files/images/）
     final List<String> tags = new ArrayList<>();     // 標籤（不含 #），顯示在內文下方
     boolean principle;                               // 是否升級成「核心原則」
     long principleAt;                                // 升級成原則的時間（決定首頁排序）
@@ -91,6 +92,25 @@ final class Note {
         return r.trim();
     }
 
+    /** 同上，但直接改有格式的內文（保留圖片與格式） */
+    void moveTagsOutRich(android.text.SpannableStringBuilder b) {
+        String text = b.toString();
+        List<int[]> urls = new ArrayList<>();
+        Matcher u = URL.matcher(text);
+        while (u.find()) urls.add(new int[]{u.start(), u.end()});
+        List<int[]> cuts = new ArrayList<>();
+        Matcher m = TAG.matcher(text);
+        outer:
+        while (m.find()) {
+            int st = m.start(2) - 1, en = m.end();
+            for (int[] r : urls) if (st >= r[0] && st < r[1]) continue outer;
+            addTag(m.group(2));
+            if (st > 0 && text.charAt(st - 1) == ' ') st--;
+            cuts.add(new int[]{st, en});
+        }
+        for (int i = cuts.size() - 1; i >= 0; i--) b.delete(cuts.get(i)[0], cuts.get(i)[1]);
+    }
+
     private String stripTags(String part) {
         Matcher m = TAG.matcher(part);
         StringBuffer sb = new StringBuffer();
@@ -107,6 +127,7 @@ final class Note {
         o.put("id", id);
         o.put("title", title);
         o.put("body", body);
+        o.put("bodyHtml", bodyHtml);
         JSONArray imgs = new JSONArray();
         for (String s : images) imgs.put(s);
         o.put("images", imgs);
@@ -140,6 +161,11 @@ final class Note {
         // 舊版筆記的 #標籤 寫在內文裡：搬到標籤區
         n.body = n.moveTagsOut(n.body);
         n.title = n.moveTagsOut(n.title);
+        n.bodyHtml = o.optString("bodyHtml", "");
+        // 舊版筆記：純文字＋另一排圖片 → 轉成圖文穿插（圖片放在內文最上面）
+        if (n.bodyHtml.isEmpty() && (!n.body.isEmpty() || !n.images.isEmpty())) {
+            n.bodyHtml = RichText.legacyHtml(n.body, n.images);
+        }
         n.principle = o.optBoolean("principle", false);
         n.principleAt = o.optLong("principleAt", 0);
         n.created = o.optLong("created", System.currentTimeMillis());

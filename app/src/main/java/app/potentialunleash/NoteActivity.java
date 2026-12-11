@@ -12,6 +12,9 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.SpannableString;
+import android.text.SpannableStringBuilder;
+import android.text.style.ImageSpan;
+import android.text.style.URLSpan;
 import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.method.LinkMovementMethod;
@@ -120,10 +123,9 @@ public class NoteActivity extends Activity {
         dl.topMargin = Ui.dp(this, 6);
         column.addView(date, dl);
 
-        if (!note.images.isEmpty()) column.addView(imageStrip(), spaced(16));
 
-        if (!note.body.trim().isEmpty()) {
-            TextView body = Ui.text(this, richBody(note.body), 16, R.color.text_primary, false);
+        if (!note.bodyHtml.trim().isEmpty()) {
+            TextView body = Ui.text(this, richBody(), 16, R.color.text_primary, false);
             body.setLineSpacing(0, 1.35f);
             body.setMovementMethod(LinkMovementMethod.getInstance());
             body.setHighlightColor(Color.TRANSPARENT);
@@ -204,32 +206,8 @@ public class NoteActivity extends Activity {
 
     // ------------------------------------------------------------------ 圖片
 
-    private View imageStrip() {
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        boolean single = note.images.size() == 1;
-        // 橫向時單張圖片不要大到佔滿整個畫面
-        int size = single ? Math.min(getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40), Ui.dp(this, 420))
-                : Ui.dp(this, 160);
-        for (String name : note.images) {
-            ImageView img = new ImageView(this);
-            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            img.setBackground(Ui.round(Ui.color(this, R.color.divider), Ui.dp(this, 12)));
-            img.setClipToOutline(true);
-            ImageUtil.load(img, name, size);
-            img.setOnClickListener(v -> showGallery(note.images.indexOf(name)));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, single ? size * 3 / 4 : size);
-            lp.setMarginEnd(Ui.dp(this, 8));
-            row.addView(img, lp);
-        }
-        scroll.addView(row);
-        return scroll;
-    }
-
     /** 全螢幕看圖：兩指縮放、點兩下放大、左右滑換圖、往下滑關閉 */
-    private void showGallery(int start) {
+    private void showGallery(int start, List<String> images) {
         Dialog d = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -273,7 +251,7 @@ public class NoteActivity extends Activity {
                 close.setAlpha(1f - p);
             }
         };
-        gallery.setImages(note.images, Math.max(0, start));
+        gallery.setImages(images, Math.max(0, start));
 
         d.setContentView(root);
         if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -282,27 +260,30 @@ public class NoteActivity extends Activity {
 
     // ------------------------------------------------------------------ 內文
 
-    /** 網址、#標籤 可以點 */
-    private CharSequence richBody(String body) {
-        SpannableString s = new SpannableString(body);
+    /** 圖文穿插的內文：格式照原樣，圖片點了可放大，網址可點 */
+    private CharSequence richBody() {
+        SpannableStringBuilder s = RichText.fromHtml(this, note.bodyHtml, RichText.contentWidth(this));
+        // Linkify 會清掉原本的連結，先記下來再補回去
+        URLSpan[] links = s.getSpans(0, s.length(), URLSpan.class);
+        int[][] pos = new int[links.length][2];
+        for (int i = 0; i < links.length; i++) pos[i] = new int[]{s.getSpanStart(links[i]), s.getSpanEnd(links[i])};
         Linkify.addLinks(s, Linkify.WEB_URLS);
-        int accent = Ui.color(this, R.color.accent);
-
-        Matcher t = NoteStore.TAG.matcher(body);
-        while (t.find()) {
-            // 網址裡的 # 不算標籤
-            if (insideUrl(s, t.start())) continue;
-            String tag = t.group(1);
+        for (int i = 0; i < links.length; i++) {
+            if (pos[i][0] >= 0) s.setSpan(new URLSpan(links[i].getURL()), pos[i][0], pos[i][1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        // 內文裡的圖片：點一下全螢幕看
+        List<String> order = RichText.images(s);
+        for (ImageSpan img : s.getSpans(0, s.length(), ImageSpan.class)) {
+            String src = img.getSource();
+            if (src == null || !src.startsWith(RichText.SRC)) continue;
+            int index = order.indexOf(src.substring(RichText.SRC.length()));
             s.setSpan(new ClickableSpan() {
                 @Override
-                public void onClick(View widget) { MainActivity.openTag(NoteActivity.this, tag); }
+                public void onClick(View widget) { showGallery(Math.max(0, index), order); }
 
                 @Override
-                public void updateDrawState(TextPaint ds) {
-                    ds.setColor(accent);
-                    ds.setUnderlineText(false);
-                }
-            }, t.start(), t.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                public void updateDrawState(TextPaint ds) { }
+            }, s.getSpanStart(img), s.getSpanEnd(img), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return s;
     }

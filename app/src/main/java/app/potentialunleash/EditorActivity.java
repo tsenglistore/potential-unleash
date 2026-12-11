@@ -11,7 +11,13 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognizerIntent;
+import android.content.Context;
+import android.text.Editable;
+import android.text.Html;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ImageSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,7 +33,9 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -55,11 +63,11 @@ public class EditorActivity extends Activity {
     private boolean fromShare;
     private int importing;
 
-    private EditText titleEdit, bodyEdit;
+    private EditText titleEdit;
+    private RichEditText bodyEdit;
+    private int imgWidth;
     private HorizontalScrollView tagScroll;
-    private LinearLayout imageRow;
     private LinearLayout tagFlow;
-    private HorizontalScrollView imageScroll;
     private TextView principleToggle;
     private EditText lastFocused;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -101,7 +109,7 @@ public class EditorActivity extends Activity {
             LinearLayout.LayoutParams gl = Ui.matchWrap();
             gl.topMargin = Ui.dp(this, 8);
             column.addView(guide, gl);
-            bodyEdit = field("例如：我是一個想用行銷與科技，幫小品牌做出好產品的人……", false);
+            bodyEdit = (RichEditText) field("例如：我是一個想用行銷與科技，幫小品牌做出好產品的人……", false);
             bodyEdit.setMinLines(10);
             bodyEdit.setText(NoteStore.whoami(this));
             column.addView(bodyEdit, fieldParams(12));
@@ -111,16 +119,12 @@ public class EditorActivity extends Activity {
             titleEdit.setText(note.title);
             column.addView(titleEdit, fieldParams(4));
 
-            imageScroll = new HorizontalScrollView(this);
-            imageScroll.setHorizontalScrollBarEnabled(false);
-            imageRow = new LinearLayout(this);
-            imageRow.setOrientation(LinearLayout.HORIZONTAL);
-            imageScroll.addView(imageRow);
-            column.addView(imageScroll, fieldParams(8));
-
-            bodyEdit = field("寫下你學到的觀念、想法、重點……", false);
+            imgWidth = RichText.contentWidth(this);
+            bodyEdit = (RichEditText) field("寫下你學到的觀念、想法、重點……\n\n可以直接貼上圖片和有格式的文字", false);
             bodyEdit.setMinLines(8);
-            bodyEdit.setText(note.body);
+            // 內文是圖文穿插：圖片就在文字之間
+            bodyEdit.setText(RichText.fromHtml(this, note.bodyHtml, imgWidth));
+            bodyEdit.pasteListener = this::handlePaste;
             column.addView(bodyEdit, fieldParams(8));
 
             // 標籤區固定在工具列上方（鍵盤打開也看得到），見下面 tagBar()
@@ -128,7 +132,6 @@ public class EditorActivity extends Activity {
             String preTitle = in.getStringExtra(EXTRA_TITLE);
             if (isNew && preTitle != null) titleEdit.setText(preTitle);
             if (isNew) handleShare(in);
-            renderImages();
         }
 
         root.addView(Ui.divider(this));
@@ -157,7 +160,7 @@ public class EditorActivity extends Activity {
     }
 
     private EditText field(String hint, boolean single) {
-        EditText e = new EditText(this);
+        EditText e = single ? new EditText(this) : new RichEditText(this);
         e.setHint(hint);
         e.setTextSize(16);
         e.setTextColor(Ui.color(this, R.color.text_primary));
@@ -389,8 +392,10 @@ public class EditorActivity extends Activity {
                     return;
                 }
                 addedImages.addAll(names);
-                note.images.addAll(names);
-                renderImages();
+                Editable ed = bodyEdit.getText();
+                int at = Math.max(bodyEdit.getSelectionEnd(), 0);
+                for (String n : names) at = RichText.insertImage(this, ed, at, n, imgWidth);
+                bodyEdit.setSelection(Math.min(at, ed.length()));
                 if (names.size() < uris.size()) {
                     Toast.makeText(this, (uris.size() - names.size()) + " 張圖片讀取失敗", Toast.LENGTH_SHORT).show();
                 }
@@ -398,38 +403,118 @@ public class EditorActivity extends Activity {
         }).start();
     }
 
-    private void renderImages() {
-        imageRow.removeAllViews();
-        imageScroll.setVisibility(note.images.isEmpty() ? View.GONE : View.VISIBLE);
-        int size = Ui.dp(this, 96);
-        for (String name : new ArrayList<>(note.images)) {
-            FrameLayout cell = new FrameLayout(this);
-            ImageView img = new ImageView(this);
-            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            img.setBackground(Ui.round(Ui.color(this, R.color.divider), Ui.dp(this, 10)));
-            img.setClipToOutline(true);
-            ImageUtil.load(img, name, size);
-            cell.addView(img, new FrameLayout.LayoutParams(size, size));
+    // ------------------------------------------------------------------ 貼上
 
-            ImageView remove = new ImageView(this);
-            remove.setImageResource(R.drawable.ic_close);
-            remove.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
-            int p = Ui.dp(this, 3);
-            remove.setPadding(p, p, p, p);
-            remove.setBackground(Ui.round(0x99000000, Ui.dp(this, 12)));
-            remove.setContentDescription("移除圖片");
-            remove.setOnClickListener(v -> {
-                note.images.remove(name);
-                renderImages();
-            });
-            FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24),
-                    Gravity.TOP | Gravity.END);
-            rl.setMargins(0, Ui.dp(this, 4), Ui.dp(this, 4), 0);
-            cell.addView(remove, rl);
+    /** 長按「貼上」：圖片插在游標處；網頁、文件複製的格式照原樣保留 */
+    private boolean handlePaste(ClipData clip) {
+        Editable e = bodyEdit.getText();
+        int a = Math.max(0, bodyEdit.getSelectionStart()), b = Math.max(0, bodyEdit.getSelectionEnd());
+        int at = Math.min(a, b);
+        if (Math.max(a, b) > at) e.delete(at, Math.max(a, b));
+        List<Uri> imageUris = new ArrayList<>();
+        Map<String, String> downloads = new LinkedHashMap<>();
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            ClipData.Item item = clip.getItemAt(i);
+            Uri u = item.getUri();
+            if (u != null && item.getHtmlText() == null && item.getText() == null) {
+                String type = getContentResolver().getType(u);
+                if (type == null || type.startsWith("image/")) {
+                    imageUris.add(u);
+                    continue;
+                }
+            }
+            CharSequence piece;
+            if (item.getHtmlText() != null) piece = pastedHtml(item.getHtmlText(), downloads);
+            else piece = item.coerceToStyledText(this);
+            if (piece == null || piece.length() == 0) continue;
+            e.insert(at, piece);
+            at += piece.length();
+        }
+        bodyEdit.setSelection(Math.min(at, e.length()));
+        if (!imageUris.isEmpty()) importUris(imageUris);
+        if (!downloads.isEmpty()) downloadImages(downloads);
+        return true;
+    }
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-            lp.setMarginEnd(Ui.dp(this, 8));
-            imageRow.addView(cell, lp);
+    /** 網頁複製來的 HTML：保留格式，裡面的圖片先放灰色方塊，背景下載完再換上 */
+    private CharSequence pastedHtml(String html, Map<String, String> downloads) {
+        SpannableStringBuilder b = new SpannableStringBuilder(Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY,
+                src -> RichText.placeholder(this, imgWidth), null));
+        RichText.trim(b);
+        ImageSpan[] spans = b.getSpans(0, b.length(), ImageSpan.class);
+        java.util.Arrays.sort(spans, (x, y) -> Integer.compare(b.getSpanStart(y), b.getSpanStart(x)));
+        for (ImageSpan sp : spans) {
+            String src = sp.getSource();
+            int st = b.getSpanStart(sp), en = b.getSpanEnd(sp);
+            b.removeSpan(sp);
+            if (src == null || !(src.startsWith("http") || src.startsWith("data:image"))) {
+                b.delete(st, en);
+                continue;
+            }
+            String key = RichText.PENDING + java.util.UUID.randomUUID();
+            b.setSpan(new ImageSpan(RichText.placeholder(this, imgWidth), key), st, en,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            downloads.put(key, src);
+        }
+        return b;
+    }
+
+    private void downloadImages(Map<String, String> jobs) {
+        importing++;
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            for (Map.Entry<String, String> job : jobs.entrySet()) {
+                byte[] data = fetchImage(job.getValue());
+                String name = data == null ? null : ImageUtil.importBytes(app, data);
+                main.post(() -> replacePending(job.getKey(), name));
+            }
+            main.post(() -> importing--);
+        }).start();
+    }
+
+    /** 灰色方塊換成下載好的圖；下載失敗就拿掉 */
+    private void replacePending(String key, String name) {
+        if (isFinishing() || isDestroyed()) {
+            if (name != null) ImageUtil.deleteImage(this, name);
+            return;
+        }
+        Editable e = bodyEdit.getText();
+        for (ImageSpan sp : e.getSpans(0, e.length(), ImageSpan.class)) {
+            if (!key.equals(sp.getSource())) continue;
+            int st = e.getSpanStart(sp), en = e.getSpanEnd(sp);
+            e.removeSpan(sp);
+            android.graphics.drawable.Drawable d = name == null ? null : RichText.imageDrawable(this, name, imgWidth);
+            if (d == null) {
+                e.delete(st, en);
+            } else {
+                e.setSpan(new ImageSpan(d, RichText.SRC + name), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                addedImages.add(name);
+            }
+            return;
+        }
+        if (name != null) ImageUtil.deleteImage(this, name);
+    }
+
+    private static byte[] fetchImage(String src) {
+        try {
+            if (src.startsWith("data:")) {
+                int comma = src.indexOf(',');
+                return comma < 0 ? null : android.util.Base64.decode(src.substring(comma + 1), android.util.Base64.DEFAULT);
+            }
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(src).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) PotentialUnleash");
+            try {
+                if (c.getResponseCode() >= 400) return null;
+                if (c.getContentLengthLong() > 20L * 1024 * 1024) return null;
+                return NoteStore.readAll(c.getInputStream());
+            } finally {
+                c.disconnect();
+            }
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -452,6 +537,7 @@ public class EditorActivity extends Activity {
             }
             text = note.moveTagsOut(text);   // 分享進來的 #標籤 直接放到標籤區
             bodyEdit.setText(text.isEmpty() ? "" : text + "\n\n");
+            bodyEdit.setSelection(bodyEdit.getText().length());
         } else if (subject != null) {
             titleEdit.setText(subject.trim());
         }
@@ -502,8 +588,8 @@ public class EditorActivity extends Activity {
 
     private String snapshot() {
         if (whoamiMode) return bodyEdit.getText().toString();
-        return titleEdit.getText() + "\u0000" + bodyEdit.getText()
-                + "\u0000" + note.images + "\u0000" + note.principle + "\u0000" + note.tags;
+        return titleEdit.getText() + "\u0000" + RichText.toHtml(bodyEdit.getText())
+                + "\u0000" + note.principle + "\u0000" + note.tags;
     }
 
     private boolean dirty() {
@@ -523,8 +609,13 @@ public class EditorActivity extends Activity {
             return;
         }
         note.title = note.moveTagsOut(titleEdit.getText().toString().trim());
-        // 內文裡如果還是打了 #標籤，存檔時搬到標籤區
-        note.body = note.moveTagsOut(bodyEdit.getText().toString().trim());
+        // 內文裡如果還是打了 #標籤，存檔時搬到標籤區；格式與圖片照原樣存
+        SpannableStringBuilder content = new SpannableStringBuilder(bodyEdit.getText());
+        note.moveTagsOutRich(content);
+        note.bodyHtml = RichText.toHtml(content);
+        note.body = RichText.plain(content);
+        note.images.clear();
+        note.images.addAll(RichText.images(content));
         if (note.isEmpty()) {
             Toast.makeText(this, "空白筆記不會儲存", Toast.LENGTH_SHORT).show();
             discard();
