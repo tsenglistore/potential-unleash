@@ -68,7 +68,16 @@ final class HomePage {
                 applyWhoamiCollapse(body, toggle);
             });
             card.addView(toggle, Ui.wrap());
-            body.post(() -> applyWhoamiCollapse(body, toggle));
+            // 排版完成後只判斷一次「有沒有超過 3 行」，之後展開／收合都不再重算
+            // （重算時畫面還沒重新排版，會拿到收合後的 3 行，按鈕就被誤藏起來）
+            body.post(() -> {
+                if (body.getLineCount() <= WHOAMI_LINES) {
+                    toggle.setVisibility(View.GONE);
+                    return;
+                }
+                toggle.setVisibility(View.VISIBLE);
+                applyWhoamiCollapse(body, toggle);
+            });
 
             TextView when = Ui.text(a, "最後更新：" + Ui.ago(NoteStore.whoamiUpdated(a)), 12,
                     R.color.text_secondary, false);
@@ -80,14 +89,9 @@ final class HomePage {
     }
 
     private void applyWhoamiCollapse(TextView body, TextView toggle) {
-        body.setMaxLines(Integer.MAX_VALUE);
-        body.setEllipsize(null);
-        if (body.getLineCount() <= WHOAMI_LINES) {
-            toggle.setVisibility(View.GONE);
-            return;
-        }
-        toggle.setVisibility(View.VISIBLE);
         if (whoamiExpanded) {
+            body.setMaxLines(Integer.MAX_VALUE);
+            body.setEllipsize(null);
             toggle.setText("收合 ▴");
         } else {
             body.setMaxLines(WHOAMI_LINES);
