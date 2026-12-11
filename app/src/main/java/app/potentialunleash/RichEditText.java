@@ -79,6 +79,8 @@ final class RichEditText extends EditText {
             pasteListener.onImageData(data);
             return true;
         } catch (Exception e) {
+            android.widget.Toast.makeText(getContext(), "鍵盤送來的圖片讀不到：" + e.getClass().getSimpleName(),
+                    android.widget.Toast.LENGTH_LONG).show();
             return false;
         } finally {
             if (granted) {

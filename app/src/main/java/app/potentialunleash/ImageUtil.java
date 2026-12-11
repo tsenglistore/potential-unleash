@@ -41,10 +41,24 @@ final class ImageUtil {
     static File file(Context ctx, String name) { return new File(dir(ctx), name); }
 
     /** 把相簿／分享進來的圖片複製一份到 App 裡，回傳檔名；失敗回傳 null（請在背景執行緒呼叫） */
+    /** 最近一次匯入失敗的原因（顯示給使用者查問題用） */
+    static volatile String lastError = "";
+
     static String importImage(Context ctx, Uri uri) {
         try {
             return saveDecoded(ctx, ImageDecoder.createSource(ctx.getContentResolver(), uri));
         } catch (Exception e) {
+            // 有些剪貼簿的檔案不能直接解碼：改成先讀出資料再解碼
+            try (java.io.InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+                if (in != null) {
+                    String name = importBytes(ctx, NoteStore.readAll(in));
+                    if (name != null) return name;
+                }
+            } catch (Exception e2) {
+                lastError = e2.getClass().getSimpleName() + (e2.getMessage() == null ? "" : "：" + e2.getMessage());
+                return null;
+            }
+            lastError = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : "：" + e.getMessage());
             return null;
         }
     }
@@ -55,6 +69,7 @@ final class ImageUtil {
             ImageDecoder.Source src = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data));
             return saveDecoded(ctx, src);
         } catch (Exception e) {
+            lastError = "圖片格式無法解碼（" + data.length + " bytes）";
             return null;
         }
     }

@@ -403,7 +403,8 @@ public class EditorActivity extends Activity {
                 for (String n : names) at = RichText.insertImage(this, ed, at, n, imgWidth);
                 bodyEdit.setSelection(Math.min(at, ed.length()));
                 if (names.size() < uris.size()) {
-                    Toast.makeText(this, (uris.size() - names.size()) + " 張圖片讀取失敗", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, (uris.size() - names.size()) + " 張圖片讀取失敗：" + ImageUtil.lastError,
+                            Toast.LENGTH_LONG).show();
                 }
             });
         }).start();
@@ -434,6 +435,10 @@ public class EditorActivity extends Activity {
             at += piece.length();
         }
         bodyEdit.setSelection(Math.min(at, e.length()));
+        if (imageUris.isEmpty() && downloads.isEmpty() && clip.getDescription() != null
+                && clip.getDescription().hasMimeType("image/*")) {
+            Toast.makeText(this, "剪貼簿有圖片但讀不到（" + describe(clip) + "）", Toast.LENGTH_LONG).show();
+        }
         if (!imageUris.isEmpty()) importUris(imageUris);
         if (!downloads.isEmpty()) downloadImages(downloads);
         return true;
@@ -442,10 +447,27 @@ public class EditorActivity extends Activity {
     private boolean isImage(ClipData clip, Uri u) {
         try {
             String type = getContentResolver().getType(u);
-            if (type != null) return type.startsWith("image/");
+            if (type != null && !type.startsWith("text/")) return type.startsWith("image/") || clip.getDescription().hasMimeType("image/*");
+            if (type == null) return true;   // 讀不到類型：先當圖片試，失敗再說
         } catch (Exception ignored) {
+            return true;
         }
         return clip.getDescription() != null && clip.getDescription().hasMimeType("image/*");
+    }
+
+    /** 剪貼簿裡有什麼（找不到圖片時顯示，方便查原因） */
+    private static String describe(ClipData clip) {
+        StringBuilder b = new StringBuilder();
+        android.content.ClipDescription d = clip.getDescription();
+        for (int i = 0; d != null && i < d.getMimeTypeCount(); i++) b.append(i == 0 ? "" : ", ").append(d.getMimeType(i));
+        b.append("；").append(clip.getItemCount()).append(" 項");
+        if (clip.getItemCount() > 0) {
+            ClipData.Item it = clip.getItemAt(0);
+            if (it.getUri() != null) b.append("，有檔案網址");
+            if (it.getHtmlText() != null) b.append("，有格式文字");
+            else if (it.getText() != null) b.append("，有文字");
+        }
+        return b.toString();
     }
 
     /** 鍵盤送進來的圖片資料：存進 App 後插在游標處 */
@@ -457,7 +479,7 @@ public class EditorActivity extends Activity {
             main.post(() -> {
                 importing--;
                 if (name == null) {
-                    Toast.makeText(this, "這張圖片讀取失敗", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "這張圖片讀取失敗：" + ImageUtil.lastError, Toast.LENGTH_LONG).show();
                     return;
                 }
                 if (isFinishing() || isDestroyed()) {
