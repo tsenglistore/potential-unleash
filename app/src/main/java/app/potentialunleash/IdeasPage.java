@@ -23,7 +23,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** 「靈感」分頁：搜尋靈感 → 我的最愛 → 所有靈感（條列式）。長按可刪除。 */
+/** 「靈感」分頁：搜尋框，下面用子分頁切換「全部」和「我的最愛」。長按可刪除。 */
 final class IdeasPage {
 
     final LinearLayout view;
@@ -32,6 +32,8 @@ final class IdeasPage {
     private final ListView list;
     private final TextView empty;
     private final Adapter adapter = new Adapter();
+    private boolean favTab;                  // false = 全部、true = 我的最愛
+    private TextView tabAll, tabFav;
 
     /** 列表的每一行：小標題（String）或靈感（Idea） */
     private final List<Object> rows = new ArrayList<>();
@@ -73,6 +75,20 @@ final class IdeasPage {
         bl.setMargins(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 4));
         view.addView(box, bl);
 
+        // 子分頁：全部／我的最愛
+        LinearLayout tabs = new LinearLayout(a);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        int pad = Ui.dp(a, 4);
+        tabs.setPadding(pad, pad, pad, pad);
+        tabs.setBackground(Ui.round(Ui.color(a, R.color.accent_soft), Ui.dp(a, 22)));
+        tabAll = segment("全部", false);
+        tabFav = segment("我的最愛", true);
+        tabs.addView(tabAll, new LinearLayout.LayoutParams(0, Ui.dp(a, 36), 1f));
+        tabs.addView(tabFav, new LinearLayout.LayoutParams(0, Ui.dp(a, 36), 1f));
+        LinearLayout.LayoutParams tl = Ui.matchWrap();
+        tl.setMargins(Ui.dp(a, 16), Ui.dp(a, 8), Ui.dp(a, 16), Ui.dp(a, 4));
+        view.addView(tabs, tl);
+
         FrameLayout frame = new FrameLayout(a);
         list = new ListView(a);
         list.setDivider(null);
@@ -98,29 +114,45 @@ final class IdeasPage {
         view.addView(frame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
+    private TextView segment(String label, boolean fav) {
+        TextView t = Ui.text(a, label, 14, R.color.accent, true);
+        t.setGravity(Gravity.CENTER);
+        t.setOnClickListener(v -> {
+            if (favTab == fav) return;
+            favTab = fav;
+            list.setSelection(0);
+            refresh();
+        });
+        return t;
+    }
+
+    private void styleTabs(int allCount, int favCount) {
+        tabAll.setText("全部（" + allCount + "）");
+        tabFav.setText("♥ 我的最愛（" + favCount + "）");
+        for (TextView t : new TextView[]{tabAll, tabFav}) {
+            boolean on = (t == tabFav) == favTab;
+            t.setTextColor(on ? 0xFFFFFFFF : Ui.color(a, R.color.accent));
+            t.setBackground(on ? Ui.round(Ui.color(a, R.color.accent), Ui.dp(a, 18)) : null);
+        }
+    }
+
     void refresh() {
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
         List<Idea> all = NoteStore.ideas(a);
-        List<Idea> favs = new ArrayList<>(), rest = new ArrayList<>();
-        for (Idea i : all) {
-            if (!q.isEmpty() && !i.text.toLowerCase(Locale.ROOT).contains(q)) continue;
-            if (i.favorite) favs.add(i);
-            rest.add(i);
-        }
+        int favTotal = 0;
         rows.clear();
-        if (!favs.isEmpty()) {
-            rows.add("我的最愛");
-            rows.addAll(favs);
+        for (Idea i : all) {
+            if (i.favorite) favTotal++;
+            if (favTab && !i.favorite) continue;
+            if (!q.isEmpty() && !i.text.toLowerCase(Locale.ROOT).contains(q)) continue;
+            rows.add(i);
         }
-        if (!rest.isEmpty()) {
-            rows.add(q.isEmpty() ? "所有靈感（" + rest.size() + "）" : "搜尋結果（" + rest.size() + "）");
-            rows.addAll(rest);
-        }
+        styleTabs(all.size(), favTotal);
         adapter.notifyDataSetChanged();
         if (rows.isEmpty()) {
-            empty.setText(all.isEmpty()
-                    ? "還沒有靈感。\n\n按右下角的＋，想到什麼就馬上記下來，\n會自動儲存。"
-                    : "找不到符合的靈感");
+            if (!q.isEmpty()) empty.setText("找不到符合的靈感");
+            else if (favTab) empty.setText("還沒有最愛的靈感。\n\n到「全部」點靈感右邊的 ♡，\n就會收進這裡。");
+            else empty.setText("還沒有靈感。\n\n按右下角的＋，想到什麼就馬上記下來，\n會自動儲存。");
             empty.setVisibility(View.VISIBLE);
         } else {
             empty.setVisibility(View.GONE);
