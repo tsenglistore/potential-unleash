@@ -45,6 +45,8 @@ final class NoteStore {
     private static final Object lock = new Object();
     private static List<Note> notes;
     private static List<Idea> ideas;
+    private static final List<RecoveryStep> recovery = new ArrayList<>();
+    private static long recoveryUpdated;
     private static String whoami = "";
     private static long whoamiUpdated;
     private static final Map<String, Long> deleted = new HashMap<>();
@@ -94,6 +96,7 @@ final class NoteStore {
             whoami = w.optString("text", "");
             whoamiUpdated = w.optLong("updated", 0);
         }
+        readRecovery(o.optJSONObject("recovery"));
         JSONObject d = o.optJSONObject("deleted");
         if (d != null) {
             Iterator<String> it = d.keys();
@@ -243,6 +246,51 @@ final class NoteStore {
             persist(ctx);
         }
         changed(ctx);
+    }
+
+    // ------------------------------------------------------------------ 復原流程
+
+    private static void readRecovery(JSONObject rc) {
+        recovery.clear();
+        recoveryUpdated = 0;
+        if (rc == null) return;
+        recoveryUpdated = rc.optLong("updated", 0);
+        JSONArray steps = rc.optJSONArray("steps");
+        if (steps == null) return;
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject j = steps.optJSONObject(i);
+            if (j != null) recovery.add(RecoveryStep.fromJson(j));
+        }
+    }
+
+    /** 復原流程的步驟（依順序） */
+    static List<RecoveryStep> recoverySteps(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<RecoveryStep> out = new ArrayList<>();
+            for (RecoveryStep st : recovery) out.add(RecoveryStep.fromJson(safeJson(st)));
+            return out;
+        }
+    }
+
+    /** 整份流程一次存回去（新增、編輯、刪除、排序都用這個） */
+    static void saveRecoverySteps(Context ctx, List<RecoveryStep> steps) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            recovery.clear();
+            for (RecoveryStep st : steps) recovery.add(RecoveryStep.fromJson(safeJson(st)));
+            recoveryUpdated = System.currentTimeMillis();
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    private static JSONObject safeJson(RecoveryStep st) {
+        try {
+            return st.toJson();
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
     }
 
     // ------------------------------------------------------------------ 靈感
@@ -436,6 +484,12 @@ final class NoteStore {
                 }
             }
             ideas = new ArrayList<>(ideaById.values());
+            // 3c. 復原流程：整份以最後修改較新的為準
+            JSONObject rc = o.optJSONObject("recovery");
+            if (rc != null && rc.optLong("updated", 0) > recoveryUpdated) {
+                readRecovery(rc);
+                changed = true;
+            }
             // 4. 我是誰
             JSONObject w = o.optJSONObject("whoami");
             if (w != null && w.optLong("updated", 0) > whoamiUpdated) {
@@ -482,6 +536,12 @@ final class NoteStore {
         w.put("text", whoami);
         w.put("updated", whoamiUpdated);
         o.put("whoami", w);
+        JSONObject rc = new JSONObject();
+        JSONArray steps = new JSONArray();
+        for (RecoveryStep st : recovery) steps.put(st.toJson());
+        rc.put("steps", steps);
+        rc.put("updated", recoveryUpdated);
+        o.put("recovery", rc);
         JSONObject d = new JSONObject();
         for (Map.Entry<String, Long> e : deleted.entrySet()) d.put(e.getKey(), (long) e.getValue());
         o.put("deleted", d);

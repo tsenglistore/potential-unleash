@@ -14,28 +14,30 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** 主畫面：底部三個分頁「精華／靈感／筆記」。 */
+/** 主畫面：底部四個分頁「精華／生活習慣／靈感／筆記」。 */
 public class MainActivity extends Activity {
 
     static final String EXTRA_TAG = "tag";
 
     static final int TAB_HOME = 0;
-    static final int TAB_IDEAS = 1;
-    static final int TAB_NOTES = 2;
-    private static final String[] TITLES = {"潛能解放", "靈感", "我的筆記"};
-    private static final String[] NAV_LABELS = {"精華", "靈感", "筆記"};
-    private static final int[] NAV_ICONS = {R.drawable.ic_home, R.drawable.ic_idea, R.drawable.ic_notes};
+    static final int TAB_HABITS = 1;
+    static final int TAB_IDEAS = 2;
+    static final int TAB_NOTES = 3;
+    private static final String[] TITLES = {"潛能解放", "生活習慣", "靈感", "我的筆記"};
+    private static final String[] NAV_LABELS = {"精華", "生活習慣", "靈感", "筆記"};
+    private static final int[] NAV_ICONS = {R.drawable.ic_home, R.drawable.ic_habit, R.drawable.ic_idea, R.drawable.ic_notes};
 
     private Ui.TopBar topBar;
-    private final View[] pages = new View[3];
-    private final ImageView[] navIcons = new ImageView[3];
-    private final TextView[] navTexts = new TextView[3];
+    private final View[] pages = new View[4];
+    private final ImageView[] navIcons = new ImageView[4];
+    private final TextView[] navTexts = new TextView[4];
     private ImageView fab;
     private int currentTab = -1;
 
     HomePage homePage;
     NotesPage notesPage;
     IdeasPage ideasPage;
+    HabitsPage habitsPage;
 
     private final Runnable onDataChanged = this::refreshCurrent;
 
@@ -60,9 +62,11 @@ public class MainActivity extends Activity {
         homePage = new HomePage(this);
         notesPage = new NotesPage(this);
         ideasPage = new IdeasPage(this);
+        habitsPage = new HabitsPage(this);
         pages[TAB_HOME] = homePage.view;
         pages[TAB_NOTES] = notesPage.view;
         pages[TAB_IDEAS] = ideasPage.view;
+        pages[TAB_HABITS] = habitsPage.view;
         for (View p : pages) content.addView(p, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -144,6 +148,8 @@ public class MainActivity extends Activity {
                 navTexts[i].setTextColor(c);
             }
             topBar.title.setText(TITLES[tab]);
+            // 生活習慣頁有自己的「新增步驟」，不需要右下角的＋
+            fab.setVisibility(tab == TAB_HABITS ? View.GONE : View.VISIBLE);
         }
         refreshCurrent();
     }
@@ -162,6 +168,7 @@ public class MainActivity extends Activity {
         if (currentTab == TAB_HOME) homePage.refresh();
         else if (currentTab == TAB_NOTES) notesPage.refresh();
         else if (currentTab == TAB_IDEAS) ideasPage.refresh();
+        else if (currentTab == TAB_HABITS) habitsPage.refresh();
     }
 
     @Override
