@@ -46,6 +46,9 @@ final class NoteStore {
     private static List<Note> notes;
     private static List<Idea> ideas;
     private static List<Task> tasks;
+    private static List<Reframe> reframes;
+    private static boolean reframeHideAll;          // 一鍵隱藏所有負面想法
+    private static long reframeSettingsUpdated;
     private static final List<RecoveryStep> recovery = new ArrayList<>();
     /** 寫過的所有活動（包含已從流程刪掉的），新增步驟時可以直接挑 */
     private static final List<RecoveryStep> recoveryHistory = new ArrayList<>();
@@ -66,6 +69,7 @@ final class NoteStore {
         notes = new ArrayList<>();
         ideas = new ArrayList<>();
         tasks = new ArrayList<>();
+        reframes = new ArrayList<>();
         File f = new File(ctx.getFilesDir(), FILE);
         if (!f.exists()) return;
         try {
@@ -81,6 +85,17 @@ final class NoteStore {
         notes.clear();
         ideas.clear();
         tasks.clear();
+        reframes.clear();
+        JSONArray rf = o.optJSONArray("reframes");
+        if (rf != null) {
+            for (int i = 0; i < rf.length(); i++) {
+                JSONObject j = rf.optJSONObject(i);
+                if (j != null) reframes.add(Reframe.fromJson(j));
+            }
+        }
+        JSONObject rs = o.optJSONObject("reframeSettings");
+        reframeHideAll = rs != null && rs.optBoolean("hideAll", false);
+        reframeSettingsUpdated = rs == null ? 0 : rs.optLong("updated", 0);
         JSONArray ta = o.optJSONArray("tasks");
         if (ta != null) {
             for (int i = 0; i < ta.length(); i++) {
@@ -310,6 +325,68 @@ final class NoteStore {
                     deleted.put(t.id, now);
                 }
             }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    // ------------------------------------------------------------------ 轉念程序
+
+    /** 全部轉念（最新的在前） */
+    static List<Reframe> reframes(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<Reframe> out = new ArrayList<>();
+            for (Reframe r : reframes) out.add(r.copy());
+            Collections.sort(out, (x, y) -> Long.compare(y.created, x.created));
+            return out;
+        }
+    }
+
+    static void saveReframe(Context ctx, Reframe r) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            r.updated = System.currentTimeMillis();
+            Reframe copy = r.copy();
+            boolean found = false;
+            for (int i = 0; i < reframes.size(); i++) {
+                if (reframes.get(i).id.equals(copy.id)) {
+                    reframes.set(i, copy);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) reframes.add(copy);
+            deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    static void deleteReframe(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Iterator<Reframe> it = reframes.iterator(); it.hasNext(); ) {
+                if (it.next().id.equals(id)) it.remove();
+            }
+            deleted.put(id, System.currentTimeMillis());
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    static boolean reframeHideAll(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            return reframeHideAll;
+        }
+    }
+
+    static void setReframeHideAll(Context ctx, boolean hide) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            reframeHideAll = hide;
+            reframeSettingsUpdated = System.currentTimeMillis();
             persist(ctx);
         }
         changed(ctx);
@@ -630,6 +707,41 @@ final class NoteStore {
                 }
             }
             tasks = new ArrayList<>(taskById.values());
+            // 3b3. 轉念程序（規則同靈感）＋一鍵隱藏設定（較新的為準）
+            Map<String, Reframe> rfById = new HashMap<>();
+            for (Reframe r : reframes) rfById.put(r.id, r);
+            JSONArray rrf = o.optJSONArray("reframes");
+            if (rrf != null) {
+                for (int k = 0; k < rrf.length(); k++) {
+                    JSONObject j = rrf.optJSONObject(k);
+                    if (j == null) continue;
+                    Reframe r = Reframe.fromJson(j);
+                    Long del = deleted.get(r.id);
+                    if (del != null && del >= r.updated) continue;
+                    Reframe l = rfById.get(r.id);
+                    if (l == null || r.updated > l.updated) {
+                        rfById.put(r.id, r);
+                        changed = true;
+                    }
+                }
+            }
+            for (Iterator<Map.Entry<String, Reframe>> it = rfById.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<String, Reframe> e = it.next();
+                Long del = deleted.get(e.getKey());
+                if (del != null && del >= e.getValue().updated) {
+                    it.remove();
+                    changed = true;
+                } else if (del != null) {
+                    deleted.remove(e.getKey());
+                }
+            }
+            reframes = new ArrayList<>(rfById.values());
+            JSONObject rrs = o.optJSONObject("reframeSettings");
+            if (rrs != null && rrs.optLong("updated", 0) > reframeSettingsUpdated) {
+                reframeHideAll = rrs.optBoolean("hideAll", false);
+                reframeSettingsUpdated = rrs.optLong("updated", 0);
+                changed = true;
+            }
             // 3c. 復原流程：整份以最後修改較新的為準
             JSONObject rc = o.optJSONObject("recovery");
             if (rc != null && rc.optLong("updated", 0) > recoveryUpdated) {
@@ -681,6 +793,13 @@ final class NoteStore {
         JSONArray ta = new JSONArray();
         for (Task t : tasks) ta.put(t.toJson());
         o.put("tasks", ta);
+        JSONArray rf = new JSONArray();
+        for (Reframe r : reframes) rf.put(r.toJson());
+        o.put("reframes", rf);
+        JSONObject rs = new JSONObject();
+        rs.put("hideAll", reframeHideAll);
+        rs.put("updated", reframeSettingsUpdated);
+        o.put("reframeSettings", rs);
         JSONObject w = new JSONObject();
         w.put("text", whoami);
         w.put("updated", whoamiUpdated);

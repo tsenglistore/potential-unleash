@@ -13,7 +13,7 @@ import android.widget.Toast;
 
 import java.util.List;
 
-/** 「生活習慣」分頁：子分頁切換「四象限」（輕重緩急）與「復原流程」。 */
+/** 「生活習慣」分頁：子分頁切換「四象限」（輕重緩急）、「復原流程」、「轉念程序」。 */
 final class HabitsPage {
 
     final LinearLayout view;
@@ -21,8 +21,10 @@ final class HabitsPage {
     private final ScrollView recoveryScroll;
     private final LinearLayout column;
     private final QuadrantsPanel quadrants;
-    private final TextView tabQuad, tabRecovery;
-    private boolean showRecovery;      // false = 四象限、true = 復原流程
+    private final ReframePanel reframe;
+    private final TextView[] tabs = new TextView[3];
+    private static final int MODE_QUAD = 0, MODE_RECOVERY = 1, MODE_REFRAME = 2;
+    private int mode = MODE_QUAD;
 
     HabitsPage(MainActivity a) {
         this.a = a;
@@ -35,10 +37,11 @@ final class HabitsPage {
         int pad = Ui.dp(a, 4);
         tabs.setPadding(pad, pad, pad, pad);
         tabs.setBackground(Ui.round(Ui.color(a, R.color.accent_soft), Ui.dp(a, 22)));
-        tabQuad = segment("四象限", false);
-        tabRecovery = segment("復原流程", true);
-        tabs.addView(tabQuad, new LinearLayout.LayoutParams(0, Ui.dp(a, 36), 1f));
-        tabs.addView(tabRecovery, new LinearLayout.LayoutParams(0, Ui.dp(a, 36), 1f));
+        String[] names = {"四象限", "復原流程", "轉念程序"};
+        for (int i = 0; i < 3; i++) {
+            this.tabs[i] = segment(names[i], i);
+            tabs.addView(this.tabs[i], new LinearLayout.LayoutParams(0, Ui.dp(a, 36), 1f));
+        }
         LinearLayout.LayoutParams tl = Ui.matchWrap();
         tl.setMargins(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 8));
         view.addView(tabs, tl);
@@ -53,29 +56,33 @@ final class HabitsPage {
         column.setPadding(0, 0, 0, Ui.dp(a, 32));
         recoveryScroll.addView(column);
         body.addView(recoveryScroll);
+        reframe = new ReframePanel(a);
+        body.addView(reframe.view);
         view.addView(body, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
-    private TextView segment(String label, boolean recovery) {
+    private TextView segment(String label, int m) {
         TextView t = Ui.text(a, label, 14, R.color.accent, true);
         t.setGravity(Gravity.CENTER);
         t.setOnClickListener(v -> {
-            if (showRecovery == recovery) return;
-            showRecovery = recovery;
+            if (mode == m) return;
+            mode = m;
             refresh();
         });
         return t;
     }
 
     void refresh() {
-        for (TextView t : new TextView[]{tabQuad, tabRecovery}) {
-            boolean on = (t == tabRecovery) == showRecovery;
-            t.setTextColor(on ? 0xFFFFFFFF : Ui.color(a, R.color.accent));
-            t.setBackground(on ? Ui.round(Ui.color(a, R.color.accent), Ui.dp(a, 18)) : null);
+        for (int i = 0; i < 3; i++) {
+            boolean on = i == mode;
+            tabs[i].setTextColor(on ? 0xFFFFFFFF : Ui.color(a, R.color.accent));
+            tabs[i].setBackground(on ? Ui.round(Ui.color(a, R.color.accent), Ui.dp(a, 18)) : null);
         }
-        quadrants.view.setVisibility(showRecovery ? View.GONE : View.VISIBLE);
-        recoveryScroll.setVisibility(showRecovery ? View.VISIBLE : View.GONE);
-        if (showRecovery) refreshRecovery();
+        quadrants.view.setVisibility(mode == MODE_QUAD ? View.VISIBLE : View.GONE);
+        recoveryScroll.setVisibility(mode == MODE_RECOVERY ? View.VISIBLE : View.GONE);
+        reframe.view.setVisibility(mode == MODE_REFRAME ? View.VISIBLE : View.GONE);
+        if (mode == MODE_RECOVERY) refreshRecovery();
+        else if (mode == MODE_REFRAME) reframe.refresh();
         else quadrants.refresh();
     }
 

@@ -23,4 +23,6 @@
     <color name="q3_soft">#FDF4E1</color>
     <color name="q4">#7A7A85</color>
     <color name="q4_soft">#F0F0F3</color>
+    <color name="pos">#2E9E5B</color>
+    <color name="pos_soft">#E8F6EE</color>
 </resources>
