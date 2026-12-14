@@ -47,6 +47,8 @@ final class NoteStore {
     private static List<Idea> ideas;
     private static List<Task> tasks;
     private static final List<RecoveryStep> recovery = new ArrayList<>();
+    /** 寫過的所有活動（包含已從流程刪掉的），新增步驟時可以直接挑 */
+    private static final List<RecoveryStep> recoveryHistory = new ArrayList<>();
     private static long recoveryUpdated;
     private static String whoami = "";
     private static long whoamiUpdated;
@@ -317,15 +319,62 @@ final class NoteStore {
 
     private static void readRecovery(JSONObject rc) {
         recovery.clear();
+        recoveryHistory.clear();
         recoveryUpdated = 0;
         if (rc == null) return;
         recoveryUpdated = rc.optLong("updated", 0);
         JSONArray steps = rc.optJSONArray("steps");
-        if (steps == null) return;
-        for (int i = 0; i < steps.length(); i++) {
-            JSONObject j = steps.optJSONObject(i);
-            if (j != null) recovery.add(RecoveryStep.fromJson(j));
+        if (steps != null) {
+            for (int i = 0; i < steps.length(); i++) {
+                JSONObject j = steps.optJSONObject(i);
+                if (j != null) recovery.add(RecoveryStep.fromJson(j));
+            }
         }
+        JSONArray hist = rc.optJSONArray("history");
+        if (hist != null) {
+            for (int i = 0; i < hist.length(); i++) {
+                JSONObject j = hist.optJSONObject(i);
+                if (j != null) recoveryHistory.add(RecoveryStep.fromJson(j));
+            }
+        }
+        // 舊版沒有歷史：目前的步驟就是第一批舊活動
+        for (RecoveryStep st : recovery) rememberActivity(st);
+    }
+
+    /** 記進舊活動清單（同樣文字只留一筆，小提醒用最新的） */
+    private static void rememberActivity(RecoveryStep st) {
+        String key = st.text.trim();
+        if (key.isEmpty()) return;
+        for (RecoveryStep h : recoveryHistory) {
+            if (h.text.trim().equals(key)) {
+                h.note = st.note;
+                return;
+            }
+        }
+        recoveryHistory.add(RecoveryStep.create(key, st.note));
+    }
+
+    /** 舊活動清單（最近加的在前） */
+    static List<RecoveryStep> recoveryHistory(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<RecoveryStep> out = new ArrayList<>();
+            for (int i = recoveryHistory.size() - 1; i >= 0; i--) out.add(RecoveryStep.fromJson(safeJson(recoveryHistory.get(i))));
+            return out;
+        }
+    }
+
+    /** 從舊活動清單移除（不影響目前流程裡的步驟） */
+    static void forgetActivity(Context ctx, String text) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Iterator<RecoveryStep> it = recoveryHistory.iterator(); it.hasNext(); ) {
+                if (it.next().text.trim().equals(text.trim())) it.remove();
+            }
+            recoveryUpdated = System.currentTimeMillis();
+            persist(ctx);
+        }
+        changed(ctx);
     }
 
     /** 復原流程的步驟（依順序） */
@@ -343,7 +392,10 @@ final class NoteStore {
         synchronized (lock) {
             ensureLoaded(ctx);
             recovery.clear();
-            for (RecoveryStep st : steps) recovery.add(RecoveryStep.fromJson(safeJson(st)));
+            for (RecoveryStep st : steps) {
+                recovery.add(RecoveryStep.fromJson(safeJson(st)));
+                rememberActivity(st);
+            }
             recoveryUpdated = System.currentTimeMillis();
             persist(ctx);
         }
@@ -637,6 +689,9 @@ final class NoteStore {
         JSONArray steps = new JSONArray();
         for (RecoveryStep st : recovery) steps.put(st.toJson());
         rc.put("steps", steps);
+        JSONArray hist = new JSONArray();
+        for (RecoveryStep st : recoveryHistory) hist.put(st.toJson());
+        rc.put("history", hist);
         rc.put("updated", recoveryUpdated);
         o.put("recovery", rc);
         JSONObject d = new JSONObject();

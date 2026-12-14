@@ -9,6 +9,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.List;
 
@@ -93,7 +94,7 @@ final class HabitsPage {
         // 開始復原
         TextView start = Ui.pill(a, steps.isEmpty() ? "先新增步驟" : "開始復原（" + steps.size() + " 步）",
                 true, v -> {
-                    if (NoteStore.recoverySteps(a).isEmpty()) editStep(-1);
+                    if (NoteStore.recoverySteps(a).isEmpty()) addStep();
                     else a.startActivity(new Intent(a, RecoveryActivity.class));
                 });
         start.setTextSize(16);
@@ -120,7 +121,7 @@ final class HabitsPage {
         TextView add = Ui.text(a, "＋ 新增步驟", 15, R.color.accent, true);
         add.setPadding(0, Ui.dp(a, 14), 0, Ui.dp(a, 4));
         add.setBackground(Ui.selectable(a));
-        add.setOnClickListener(v -> editStep(-1));
+        add.setOnClickListener(v -> addStep());
         list.addView(add, Ui.matchWrap());
         column.addView(list);
     }
@@ -173,6 +174,56 @@ final class HabitsPage {
         steps.add(to, st);
         NoteStore.saveRecoverySteps(a, steps);
         refresh();
+    }
+
+    /** 新增步驟：有舊活動就先讓你挑，沒有就直接寫新的 */
+    private void addStep() {
+        List<RecoveryStep> current = NoteStore.recoverySteps(a);
+        java.util.Set<String> inFlow = new java.util.HashSet<>();
+        for (RecoveryStep st : current) inFlow.add(st.text.trim());
+        List<RecoveryStep> past = new java.util.ArrayList<>();
+        for (RecoveryStep h : NoteStore.recoveryHistory(a)) if (!inFlow.contains(h.text.trim())) past.add(h);
+        if (past.isEmpty()) {
+            editStep(-1);
+            return;
+        }
+        List<String> labels = new java.util.ArrayList<>();
+        labels.add("＋ 寫新的活動");
+        for (RecoveryStep h : past) labels.add(h.note.trim().isEmpty() ? h.text : h.text + "\n　" + h.note);
+        AlertDialog dialog = new AlertDialog.Builder(a)
+                .setTitle("新增步驟")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    if (which == 0) {
+                        editStep(-1);
+                        return;
+                    }
+                    RecoveryStep h = past.get(which - 1);
+                    List<RecoveryStep> cur = NoteStore.recoverySteps(a);
+                    cur.add(RecoveryStep.create(h.text, h.note));
+                    NoteStore.saveRecoverySteps(a, cur);
+                    Toast.makeText(a, "已加入：" + h.text, Toast.LENGTH_SHORT).show();
+                    refresh();
+                })
+                .setNegativeButton("取消", null)
+                .create();
+        dialog.show();
+        // 長按舊活動：從清單移除
+        dialog.getListView().setOnItemLongClickListener((p, v, pos, id) -> {
+            if (pos == 0) return false;
+            RecoveryStep h = past.get(pos - 1);
+            new AlertDialog.Builder(a)
+                    .setTitle("從舊活動移除？")
+                    .setMessage(h.text + "\n\n只會從這個清單拿掉，不影響目前的流程。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("移除", (d2, w) -> {
+                        NoteStore.forgetActivity(a, h.text);
+                        dialog.dismiss();
+                        addStep();
+                    })
+                    .show();
+            return true;
+        });
+        Toast.makeText(a, "點一下加入流程；長按可從清單移除", Toast.LENGTH_SHORT).show();
     }
 
     /** 新增（index = -1）或編輯一個步驟 */
