@@ -15,4 +15,12 @@
     <color name="nav_bg">#FFFFFF</color>
     <color name="nav_item">#9A9AA5</color>
     <color name="error">#E53935</color>
+    <color name="q1">#D93B3B</color>
+    <color name="q1_soft">#FDECEC</color>
+    <color name="q2">#3F6FD8</color>
+    <color name="q2_soft">#EAF0FD</color>
+    <color name="q3">#C98A0C</color>
+    <color name="q3_soft">#FDF4E1</color>
+    <color name="q4">#7A7A85</color>
+    <color name="q4_soft">#F0F0F3</color>
 </resources>

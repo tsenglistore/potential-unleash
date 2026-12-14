@@ -12,24 +12,73 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** 「生活習慣」分頁：復原流程（自己寫步驟，照做就能恢復元氣）。 */
+/** 「生活習慣」分頁：子分頁切換「四象限」（輕重緩急）與「復原流程」。 */
 final class HabitsPage {
 
-    final ScrollView view;
+    final LinearLayout view;
     private final MainActivity a;
+    private final ScrollView recoveryScroll;
     private final LinearLayout column;
+    private final QuadrantsPanel quadrants;
+    private final TextView tabQuad, tabRecovery;
+    private boolean showRecovery;      // false = 四象限、true = 復原流程
 
     HabitsPage(MainActivity a) {
         this.a = a;
-        view = new ScrollView(a);
-        view.setFillViewport(true);
+        view = new LinearLayout(a);
+        view.setOrientation(LinearLayout.VERTICAL);
+
+        // 子分頁：四象限｜復原流程
+        LinearLayout tabs = new LinearLayout(a);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        int pad = Ui.dp(a, 4);
+        tabs.setPadding(pad, pad, pad, pad);
+        tabs.setBackground(Ui.round(Ui.color(a, R.color.accent_soft), Ui.dp(a, 22)));
+        tabQuad = segment("四象限", false);
+        tabRecovery = segment("復原流程", true);
+        tabs.addView(tabQuad, new LinearLayout.LayoutParams(0, Ui.dp(a, 36), 1f));
+        tabs.addView(tabRecovery, new LinearLayout.LayoutParams(0, Ui.dp(a, 36), 1f));
+        LinearLayout.LayoutParams tl = Ui.matchWrap();
+        tl.setMargins(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 8));
+        view.addView(tabs, tl);
+
+        android.widget.FrameLayout body = new android.widget.FrameLayout(a);
+        quadrants = new QuadrantsPanel(a);
+        body.addView(quadrants.view);
+        recoveryScroll = new ScrollView(a);
+        recoveryScroll.setFillViewport(true);
         column = new LinearLayout(a);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 32));
-        view.addView(column);
+        column.setPadding(0, 0, 0, Ui.dp(a, 32));
+        recoveryScroll.addView(column);
+        body.addView(recoveryScroll);
+        view.addView(body, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+    }
+
+    private TextView segment(String label, boolean recovery) {
+        TextView t = Ui.text(a, label, 14, R.color.accent, true);
+        t.setGravity(Gravity.CENTER);
+        t.setOnClickListener(v -> {
+            if (showRecovery == recovery) return;
+            showRecovery = recovery;
+            refresh();
+        });
+        return t;
     }
 
     void refresh() {
+        for (TextView t : new TextView[]{tabQuad, tabRecovery}) {
+            boolean on = (t == tabRecovery) == showRecovery;
+            t.setTextColor(on ? 0xFFFFFFFF : Ui.color(a, R.color.accent));
+            t.setBackground(on ? Ui.round(Ui.color(a, R.color.accent), Ui.dp(a, 18)) : null);
+        }
+        quadrants.view.setVisibility(showRecovery ? View.GONE : View.VISIBLE);
+        recoveryScroll.setVisibility(showRecovery ? View.VISIBLE : View.GONE);
+        if (showRecovery) refreshRecovery();
+        else quadrants.refresh();
+    }
+
+    private void refreshRecovery() {
         column.removeAllViews();
         List<RecoveryStep> steps = NoteStore.recoverySteps(a);
 

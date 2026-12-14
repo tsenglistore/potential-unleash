@@ -45,6 +45,7 @@ final class NoteStore {
     private static final Object lock = new Object();
     private static List<Note> notes;
     private static List<Idea> ideas;
+    private static List<Task> tasks;
     private static final List<RecoveryStep> recovery = new ArrayList<>();
     private static long recoveryUpdated;
     private static String whoami = "";
@@ -62,6 +63,7 @@ final class NoteStore {
         if (notes != null) return;
         notes = new ArrayList<>();
         ideas = new ArrayList<>();
+        tasks = new ArrayList<>();
         File f = new File(ctx.getFilesDir(), FILE);
         if (!f.exists()) return;
         try {
@@ -76,6 +78,14 @@ final class NoteStore {
     private static void readState(JSONObject o) {
         notes.clear();
         ideas.clear();
+        tasks.clear();
+        JSONArray ta = o.optJSONArray("tasks");
+        if (ta != null) {
+            for (int i = 0; i < ta.length(); i++) {
+                JSONObject j = ta.optJSONObject(i);
+                if (j != null) tasks.add(Task.fromJson(j));
+            }
+        }
         JSONArray ia = o.optJSONArray("ideas");
         if (ia != null) {
             for (int i = 0; i < ia.length(); i++) {
@@ -243,6 +253,61 @@ final class NoteStore {
             }
             if (!found) notes.add(copy);
             deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    // ------------------------------------------------------------------ 四象限任務
+
+    /** 全部任務（未完成在前；有截止日的依日期，沒設的排後面；完成的排最後） */
+    static List<Task> tasks(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<Task> out = new ArrayList<>();
+            for (Task t : tasks) out.add(t.copy());
+            Collections.sort(out, (a, b) -> {
+                if (a.done != b.done) return a.done ? 1 : -1;
+                if (a.done) return Long.compare(b.updated, a.updated);
+                long da = a.due == 0 ? Long.MAX_VALUE : a.due, db = b.due == 0 ? Long.MAX_VALUE : b.due;
+                if (da != db) return Long.compare(da, db);
+                return Long.compare(a.created, b.created);
+            });
+            return out;
+        }
+    }
+
+    static void saveTask(Context ctx, Task task) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            task.updated = System.currentTimeMillis();
+            Task copy = task.copy();
+            boolean found = false;
+            for (int i = 0; i < tasks.size(); i++) {
+                if (tasks.get(i).id.equals(copy.id)) {
+                    tasks.set(i, copy);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) tasks.add(copy);
+            deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    static void deleteTasks(Context ctx, List<String> ids) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Iterator<Task> it = tasks.iterator(); it.hasNext(); ) {
+                Task t = it.next();
+                if (ids.contains(t.id)) {
+                    it.remove();
+                    deleted.put(t.id, now);
+                }
+            }
             persist(ctx);
         }
         changed(ctx);
@@ -484,6 +549,35 @@ final class NoteStore {
                 }
             }
             ideas = new ArrayList<>(ideaById.values());
+            // 3b2. 四象限任務（規則同靈感）
+            Map<String, Task> taskById = new HashMap<>();
+            for (Task t : tasks) taskById.put(t.id, t);
+            JSONArray rt = o.optJSONArray("tasks");
+            if (rt != null) {
+                for (int k = 0; k < rt.length(); k++) {
+                    JSONObject j = rt.optJSONObject(k);
+                    if (j == null) continue;
+                    Task r = Task.fromJson(j);
+                    Long del = deleted.get(r.id);
+                    if (del != null && del >= r.updated) continue;
+                    Task l = taskById.get(r.id);
+                    if (l == null || r.updated > l.updated) {
+                        taskById.put(r.id, r);
+                        changed = true;
+                    }
+                }
+            }
+            for (Iterator<Map.Entry<String, Task>> it = taskById.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<String, Task> e = it.next();
+                Long del = deleted.get(e.getKey());
+                if (del != null && del >= e.getValue().updated) {
+                    it.remove();
+                    changed = true;
+                } else if (del != null) {
+                    deleted.remove(e.getKey());
+                }
+            }
+            tasks = new ArrayList<>(taskById.values());
             // 3c. 復原流程：整份以最後修改較新的為準
             JSONObject rc = o.optJSONObject("recovery");
             if (rc != null && rc.optLong("updated", 0) > recoveryUpdated) {
@@ -532,6 +626,9 @@ final class NoteStore {
         JSONArray ia = new JSONArray();
         for (Idea i : ideas) ia.put(i.toJson());
         o.put("ideas", ia);
+        JSONArray ta = new JSONArray();
+        for (Task t : tasks) ta.put(t.toJson());
+        o.put("tasks", ta);
         JSONObject w = new JSONObject();
         w.put("text", whoami);
         w.put("updated", whoamiUpdated);
