@@ -375,16 +375,19 @@ final class NoteStore {
         changed(ctx);
     }
 
-    /** 一鍵顯示：關掉一鍵隱藏，連用小眼睛個別藏起來的也全部打開 */
-    static void showAllReframes(Context ctx) {
+    /**
+     * 一鍵隱藏／顯示：直接改每一筆的小眼睛狀態（hidden），兩者永遠同步。
+     * 舊版的「一鍵隱藏」總開關一併關掉，之後只看每一筆自己的狀態。
+     */
+    static void setAllReframesHidden(Context ctx, boolean hide) {
         synchronized (lock) {
             ensureLoaded(ctx);
             long now = System.currentTimeMillis();
             reframeHideAll = false;
             reframeSettingsUpdated = now;
             for (Reframe r : reframes) {
-                if (r.hidden) {
-                    r.hidden = false;
+                if (r.hidden != hide) {
+                    r.hidden = hide;
                     r.updated = now;
                 }
             }

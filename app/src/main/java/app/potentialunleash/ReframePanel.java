@@ -43,8 +43,9 @@ final class ReframePanel {
 
     void refresh() {
         column.removeAllViews();
+        // 舊版的一鍵隱藏總開關：換成把每一筆的小眼睛都設成隱藏
+        if (NoteStore.reframeHideAll(a)) NoteStore.setAllReframesHidden(a, true);
         List<Reframe> all = NoteStore.reframes(a);
-        boolean hideAll = NoteStore.reframeHideAll(a);
 
         // 說明
         LinearLayout intro = Ui.card(a);
@@ -84,16 +85,16 @@ final class ReframePanel {
         bar.addView(fAll, cl);
         bar.addView(fFav, Ui.wrap());
         bar.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-        // 只要有任何一筆藏著，就是「一鍵顯示」（連小眼睛藏的也一起打開）；全部看得到時才是「一鍵隱藏」
-        boolean anyHidden = hideAll;
-        for (Reframe r : all) if (r.hidden) anyHidden = true;
-        boolean showMode = anyHidden;
-        TextView hideBtn = Ui.text(a, showMode ? "一鍵顯示負面" : "一鍵隱藏負面", 13, R.color.q1, true);
+        // 只要有任何一筆藏著，就是「一鍵顯示」；全部看得到時才是「一鍵隱藏」。
+        // 兩者都是直接切換每一筆的小眼睛，所以小眼睛永遠同步
+        boolean showMode = false;
+        for (Reframe r : all) if (r.hidden) showMode = true;
+        boolean finalShowMode = showMode;
+        TextView hideBtn = Ui.text(a, finalShowMode ? "一鍵顯示負面" : "一鍵隱藏負面", 13, R.color.q1, true);
         hideBtn.setPadding(Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8));
         hideBtn.setBackground(Ui.selectable(a));
         hideBtn.setOnClickListener(v -> {
-            if (showMode) NoteStore.showAllReframes(a);
-            else NoteStore.setReframeHideAll(a, true);
+            NoteStore.setAllReframesHidden(a, !finalShowMode);
             revealed.clear();
             refresh();
         });
@@ -103,7 +104,7 @@ final class ReframePanel {
         int shown = 0;
         for (Reframe r : all) {
             if (favOnly && !r.favorite) continue;
-            column.addView(card(r, hideAll));
+            column.addView(card(r));
             shown++;
         }
         if (shown == 0) {
@@ -115,7 +116,7 @@ final class ReframePanel {
         }
     }
 
-    private View card(Reframe r, boolean hideAll) {
+    private View card(Reframe r) {
         LinearLayout card = Ui.card(a);
         card.setPadding(Ui.dp(a, 16), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 14));
 
@@ -129,7 +130,7 @@ final class ReframePanel {
         head.addView(label, Ui.wrap());
         head.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        boolean masked = (hideAll || r.hidden) && !revealed.contains(r.id);
+        boolean masked = r.hidden && !revealed.contains(r.id);
         ImageView eye = Ui.iconButton(a, r.hidden ? R.drawable.ic_eye_off : R.drawable.ic_eye, R.color.icon,
                 r.hidden ? "這筆不再隱藏" : "隱藏這筆負面想法", v -> {
                     r.hidden = !r.hidden;
@@ -152,7 +153,7 @@ final class ReframePanel {
         TextView neg = Ui.text(a, masked ? MASK : r.negative, 16, R.color.text_primary, false);
         neg.setLineSpacing(Ui.dp(a, 4), 1f);
         neg.setPadding(0, Ui.dp(a, 6), Ui.dp(a, 12), 0);
-        if (hideAll || r.hidden) {
+        if (r.hidden) {
             // 點一下暫時顯示，再點又藏起來
             neg.setBackground(Ui.selectable(a));
             neg.setOnClickListener(v -> {
@@ -294,7 +295,7 @@ final class ReframePanel {
     }
 
     private void confirmDelete(Reframe r) {
-        boolean masked = NoteStore.reframeHideAll(a) || r.hidden;
+        boolean masked = r.hidden;
         new AlertDialog.Builder(a)
                 .setTitle("刪除這筆轉念？")
                 .setMessage(masked ? MASK : r.negative)
