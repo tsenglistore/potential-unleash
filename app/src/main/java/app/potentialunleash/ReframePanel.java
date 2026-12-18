@@ -84,11 +84,16 @@ final class ReframePanel {
         bar.addView(fAll, cl);
         bar.addView(fFav, Ui.wrap());
         bar.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView hideBtn = Ui.text(a, hideAll ? "顯示負面" : "一鍵隱藏負面", 13, R.color.q1, true);
+        // 只要有任何一筆藏著，就是「一鍵顯示」（連小眼睛藏的也一起打開）；全部看得到時才是「一鍵隱藏」
+        boolean anyHidden = hideAll;
+        for (Reframe r : all) if (r.hidden) anyHidden = true;
+        boolean showMode = anyHidden;
+        TextView hideBtn = Ui.text(a, showMode ? "一鍵顯示負面" : "一鍵隱藏負面", 13, R.color.q1, true);
         hideBtn.setPadding(Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8));
         hideBtn.setBackground(Ui.selectable(a));
         hideBtn.setOnClickListener(v -> {
-            NoteStore.setReframeHideAll(a, !hideAll);
+            if (showMode) NoteStore.showAllReframes(a);
+            else NoteStore.setReframeHideAll(a, true);
             revealed.clear();
             refresh();
         });

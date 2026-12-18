@@ -140,6 +140,7 @@ public class MainActivity extends Activity {
     void selectTab(int tab) {
         if (tab != currentTab) {
             if (notesPage != null && notesPage.isSelecting()) notesPage.exitSelection();
+            if (ideasPage != null && ideasPage.isSelecting()) ideasPage.exitSelection();
             currentTab = tab;
             for (int i = 0; i < pages.length; i++) {
                 pages[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
@@ -202,6 +203,10 @@ public class MainActivity extends Activity {
             return;
         }
         if (currentTab == TAB_NOTES && notesPage.clearFilter()) return;
+        if (currentTab == TAB_IDEAS && ideasPage.isSelecting()) {
+            ideasPage.exitSelection();
+            return;
+        }
         if (currentTab == TAB_IDEAS && ideasPage.clearSearch()) return;
         if (currentTab != TAB_HOME) {
             selectTab(TAB_HOME);

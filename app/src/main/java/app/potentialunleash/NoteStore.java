@@ -375,6 +375,24 @@ final class NoteStore {
         changed(ctx);
     }
 
+    /** 一鍵顯示：關掉一鍵隱藏，連用小眼睛個別藏起來的也全部打開 */
+    static void showAllReframes(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            reframeHideAll = false;
+            reframeSettingsUpdated = now;
+            for (Reframe r : reframes) {
+                if (r.hidden) {
+                    r.hidden = false;
+                    r.updated = now;
+                }
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
     static boolean reframeHideAll(Context ctx) {
         synchronized (lock) {
             ensureLoaded(ctx);

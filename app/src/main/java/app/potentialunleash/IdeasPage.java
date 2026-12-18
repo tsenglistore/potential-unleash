@@ -23,7 +23,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** 「靈感」分頁：搜尋框，下面用子分頁切換「全部」和「我的最愛」。長按可刪除。 */
+/** 「靈感」分頁：搜尋框，下面用子分頁切換「全部」和「我的最愛」。長按進入多選，可全選、刪除。 */
 final class IdeasPage {
 
     final LinearLayout view;
@@ -33,6 +33,12 @@ final class IdeasPage {
     private final TextView empty;
     private final Adapter adapter = new Adapter();
     private boolean favTab;                  // false = 全部、true = 我的最愛
+
+    // 多選模式：長按任一則靈感進入（跟筆記頁一樣）
+    private final java.util.Set<String> selected = new java.util.LinkedHashSet<>();
+    private boolean selecting;
+    private LinearLayout searchBox, selectBar;
+    private TextView selectCount, selectAllBtn;
     private TextView tabAll, tabFav;
 
     /** 列表的每一行：小標題（String）或靈感（Idea） */
@@ -71,9 +77,30 @@ final class IdeasPage {
             @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
             @Override public void afterTextChanged(Editable s) { refresh(); }
         });
+        searchBox = box;
         LinearLayout.LayoutParams bl = Ui.matchWrap();
         bl.setMargins(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 4));
         view.addView(box, bl);
+
+        // 多選時取代搜尋框：取消／已選幾則／全選／刪除
+        selectBar = new LinearLayout(a);
+        selectBar.setOrientation(LinearLayout.HORIZONTAL);
+        selectBar.setGravity(Gravity.CENTER_VERTICAL);
+        selectBar.setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 8), 0);
+        selectBar.setBackground(Ui.round(Ui.color(a, R.color.accent_soft), Ui.dp(a, 24)));
+        selectBar.addView(Ui.iconButton(a, R.drawable.ic_close, R.color.accent, "取消選取", v -> exitSelection()));
+        selectCount = Ui.text(a, "", 15, R.color.text_primary, true);
+        selectBar.addView(selectCount, Ui.weight1());
+        selectAllBtn = Ui.text(a, "全選", 14, R.color.accent, true);
+        selectAllBtn.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
+        selectAllBtn.setBackground(Ui.selectable(a));
+        selectAllBtn.setOnClickListener(v -> toggleSelectAll());
+        selectBar.addView(selectAllBtn, Ui.wrap());
+        selectBar.addView(Ui.iconButton(a, R.drawable.ic_delete, R.color.error, "刪除選取的靈感", v -> confirmDeleteSelected()));
+        selectBar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sbl = Ui.matchWrap();
+        sbl.setMargins(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 4));
+        view.addView(selectBar, sbl);
 
         // 子分頁：全部／我的最愛
         LinearLayout tabs = new LinearLayout(a);
@@ -97,12 +124,18 @@ final class IdeasPage {
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, pos, id) -> {
             Object row = rows.get(pos);
-            if (row instanceof Idea) IdeaActivity.open(a, ((Idea) row).id);
+            if (!(row instanceof Idea)) return;
+            if (selecting) toggle(((Idea) row).id);
+            else IdeaActivity.open(a, ((Idea) row).id);
         });
         list.setOnItemLongClickListener((p, v, pos, id) -> {
             Object row = rows.get(pos);
             if (!(row instanceof Idea)) return false;
-            confirmDelete((Idea) row);
+            if (!selecting) {
+                selecting = true;
+                selected.clear();
+            }
+            toggle(((Idea) row).id);
             return true;
         });
         frame.addView(list);
@@ -148,6 +181,14 @@ final class IdeasPage {
             rows.add(i);
         }
         styleTabs(all.size(), favTotal);
+        if (selecting) {
+            // 切換子分頁或搜尋後，只保留還看得到的
+            java.util.Set<String> visible = new java.util.HashSet<>();
+            for (Object r : rows) if (r instanceof Idea) visible.add(((Idea) r).id);
+            selected.retainAll(visible);
+            if (selected.isEmpty()) selecting = false;
+            updateSelectionUi();
+        }
         adapter.notifyDataSetChanged();
         if (rows.isEmpty()) {
             if (!q.isEmpty()) empty.setText("找不到符合的靈感");
@@ -166,14 +207,62 @@ final class IdeasPage {
         return true;
     }
 
-    private void confirmDelete(Idea idea) {
+    // ------------------------------------------------------------------ 多選刪除
+
+    boolean isSelecting() { return selecting; }
+
+    private void toggle(String id) {
+        if (!selected.remove(id)) selected.add(id);
+        if (selected.isEmpty()) {
+            exitSelection();
+            return;
+        }
+        updateSelectionUi();
+    }
+
+    private int shownCount() {
+        int n = 0;
+        for (Object r : rows) if (r instanceof Idea) n++;
+        return n;
+    }
+
+    private void toggleSelectAll() {
+        boolean all = shownCount() > 0 && selected.size() == shownCount();
+        selected.clear();
+        if (!all) for (Object r : rows) if (r instanceof Idea) selected.add(((Idea) r).id);
+        if (selected.isEmpty()) {
+            exitSelection();
+            return;
+        }
+        updateSelectionUi();
+    }
+
+    void exitSelection() {
+        selecting = false;
+        selected.clear();
+        updateSelectionUi();
+    }
+
+    private void updateSelectionUi() {
+        searchBox.setVisibility(selecting ? View.GONE : View.VISIBLE);
+        selectBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        selectCount.setText("已選 " + selected.size() + " 則");
+        selectAllBtn.setText(shownCount() > 0 && selected.size() == shownCount() ? "取消全選" : "全選");
+        a.setFabVisible(!selecting);
+        adapter.notifyDataSetChanged();
+    }
+
+    private void confirmDeleteSelected() {
+        int n = selected.size();
+        if (n == 0) return;
         new AlertDialog.Builder(a)
-                .setTitle("刪除這則靈感？")
-                .setMessage(preview(idea.text, 60))
+                .setTitle("刪除 " + n + " 則靈感？")
+                .setMessage("會從手機和雲端備份中刪除，無法復原。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("刪除", (d, w) -> {
-                    NoteStore.deleteIdea(a, idea.id);
-                    Toast.makeText(a, "已刪除", Toast.LENGTH_SHORT).show();
+                    for (String id : new ArrayList<>(selected)) NoteStore.deleteIdea(a, id);
+                    Toast.makeText(a, "已刪除 " + n + " 則靈感", Toast.LENGTH_SHORT).show();
+                    exitSelection();
                     refresh();
                 })
                 .show();
@@ -221,11 +310,12 @@ final class IdeasPage {
     private final class Holder {
         final LinearLayout root;
         final TextView text, date;
-        final ImageView heart;
+        final ImageView heart, check;
+        final LinearLayout card;
         Idea idea;
 
         Holder() {
-            LinearLayout card = Ui.card(a);
+            card = Ui.card(a);
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.TOP);
             card.setForeground(Ui.selectable(a));
@@ -254,6 +344,16 @@ final class IdeasPage {
             });
             heart.setFocusable(false);
             card.addView(heart);
+            // 多選時，愛心換成勾勾
+            check = new ImageView(a);
+            check.setImageResource(R.drawable.ic_check);
+            check.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
+            int cp = Ui.dp(a, 4);
+            check.setPadding(cp, cp, cp, cp);
+            check.setBackground(Ui.round(Ui.color(a, R.color.accent), Ui.dp(a, 13)));
+            LinearLayout.LayoutParams ckl = new LinearLayout.LayoutParams(Ui.dp(a, 26), Ui.dp(a, 26));
+            ckl.setMargins(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 12), 0);
+            card.addView(check, ckl);
 
             root = new LinearLayout(a);
             root.addView(card);
@@ -267,6 +367,12 @@ final class IdeasPage {
             heart.setImageResource(i.favorite ? R.drawable.ic_heart : R.drawable.ic_heart_outline);
             heart.setImageTintList(ColorStateList.valueOf(Ui.color(a, i.favorite ? R.color.error : R.color.icon)));
             heart.setContentDescription(i.favorite ? "移出我的最愛" : "加入我的最愛");
+            boolean sel = selecting && selected.contains(i.id);
+            heart.setVisibility(selecting ? View.GONE : View.VISIBLE);
+            check.setVisibility(sel ? View.VISIBLE : View.GONE);
+            card.setBackground(sel
+                    ? Ui.roundStroke(Ui.color(a, R.color.accent_soft), Ui.color(a, R.color.accent), Ui.dp(a, 2), Ui.dp(a, 16))
+                    : Ui.round(Ui.color(a, R.color.surface), Ui.dp(a, 16)));
         }
     }
 }
