@@ -187,7 +187,7 @@ public class ScanActivity extends Activity {
         for (Text.TextBlock block : result.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
                 Rect r = line.getBoundingBox();
-                String t = line.getText().trim();
+                String t = normalize(line.getText().trim());
                 if (r == null || t.isEmpty()) continue;
                 lineTexts.add(t);
                 lineBoxes.add(r);
@@ -251,8 +251,78 @@ public class ScanActivity extends Activity {
             out.append(t);
             prevPos = pos;
         }
-        setResult(RESULT_OK, new Intent().putExtra(EXTRA_TEXT, out.toString()));
+        // 行與行接起來後再整理一次（行尾的標點可能要看下一行才知道是中文）
+        setResult(RESULT_OK, new Intent().putExtra(EXTRA_TEXT, normalize(out.toString())));
         finish();
+    }
+
+    /** 中文旁邊的半形標點換成全形；中文字之間多出來的空格拿掉 */
+    // ------------------------------------------------------------------ 標點
+
+    static String normalize(String s) {
+        // 1. 中文字之間的空格
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == ' ' && i > 0 && i < s.length() - 1 && isCjk(s.charAt(i - 1)) && isCjk(s.charAt(i + 1))) continue;
+            b.append(c);
+        }
+        s = b.toString();
+        // 2. 標點：前一個或後一個（略過空白）是中文才換
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            String full = fullWidth(c);
+            if (full != null) {
+                char prev = prevNonSpace(s, i), next = nextNonSpace(s, i);
+                boolean cjk = isCjk(prev) || isCjk(next);
+                // 小數點、英文縮寫裡的點不要動
+                if (c == '.' && (Character.isDigit(prev) || !isCjk(prev))) cjk = false;
+                if (cjk) {
+                    // 標點前後多出來的空格一起拿掉
+                    while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.setLength(out.length() - 1);
+                    out.append(full);
+                    while (i + 1 < s.length() && s.charAt(i + 1) == ' ') i++;
+                    continue;
+                }
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static String fullWidth(char c) {
+        switch (c) {
+            case ',': return "，";
+            case ':': return "：";
+            case ';': return "；";
+            case '?': return "？";
+            case '!': return "！";
+            case '.': return "。";
+            case '(': return "（";
+            case ')': return "）";
+            default: return null;
+        }
+    }
+
+    private static char prevNonSpace(String s, int i) {
+        for (int k = i - 1; k >= 0; k--) if (s.charAt(k) != ' ') return s.charAt(k);
+        return ' ';
+    }
+
+    private static char nextNonSpace(String s, int i) {
+        for (int k = i + 1; k < s.length(); k++) if (s.charAt(k) != ' ') return s.charAt(k);
+        return ' ';
+    }
+
+    static boolean isCjk(char c) {
+        Character.UnicodeBlock b = Character.UnicodeBlock.of(c);
+        return b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
+                || b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
+                || b == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS
+                || b == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
+                || b == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS
+                || b == Character.UnicodeBlock.BOPOMOFO;
     }
 
     private static boolean isLatin(char c) {
