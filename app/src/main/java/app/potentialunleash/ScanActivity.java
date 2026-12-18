@@ -284,6 +284,8 @@ public class ScanActivity extends Activity {
     // ------------------------------------------------------------------ 標點
 
     static String normalize(String s) {
+        // 0. 書的裝訂線、頁緣常被誤認成直線符號：一律拿掉
+        s = s.replaceAll("[|｜¦│┃]", "").replaceAll("[ \\t]{2,}", " ").trim();
         // 1. 中文字之間的空格
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
