@@ -40,7 +40,7 @@ public class ScanActivity extends Activity {
 
     static final String EXTRA_TEXT = "text";
     private static final int REQ_CAMERA = 1;
-    private static final int MAX_SIDE = 2560;
+    private static final int MAX_SIDE = 4096;   // 盡量用原始解析度，小字、相近的字比較辨識得出來
     private static final int MAX_RETRY = 20;
 
     private LineSelectView picture;
@@ -144,7 +144,7 @@ public class ScanActivity extends Activity {
         }).start();
     }
 
-    /** 讀照片（自動轉正），最長邊縮到 2560，辨識夠清楚又不會太慢 */
+    /** 讀照片（自動轉正），最長邊最多 4096（一般手機照片幾乎就是原尺寸） */
     private static Bitmap decode(File f) {
         try {
             return ImageDecoder.decodeBitmap(ImageDecoder.createSource(f), (decoder, info, src) -> {
@@ -187,7 +187,7 @@ public class ScanActivity extends Activity {
         for (Text.TextBlock block : result.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
                 Rect r = line.getBoundingBox();
-                String t = normalize(line.getText().trim());
+                String t = normalize(toTraditional(line.getText().trim()));
                 if (r == null || t.isEmpty()) continue;
                 lineTexts.add(t);
                 lineBoxes.add(r);
@@ -257,6 +257,30 @@ public class ScanActivity extends Activity {
     }
 
     /** 中文旁邊的半形標點換成全形；中文字之間多出來的空格拿掉 */
+    // ------------------------------------------------------------------ 簡體轉繁體
+
+    /** 簡→繁字表（OpenCC，只收「純簡體字」：本身在繁體也會用到的字，如 台、后、里、面，不轉） */
+    private static java.util.Map<Character, Character> s2t;
+
+    private String toTraditional(String text) {
+        if (s2t == null) {
+            java.util.Map<Character, Character> m = new java.util.HashMap<>();
+            try (java.io.InputStream in = getAssets().open("s2t.txt")) {
+                String pairs = new String(NoteStore.readAll(in), java.nio.charset.StandardCharsets.UTF_8);
+                for (int i = 0; i + 1 < pairs.length(); i += 2) m.put(pairs.charAt(i), pairs.charAt(i + 1));
+            } catch (Exception ignored) {
+            }
+            s2t = m;
+        }
+        StringBuilder b = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            Character t = s2t.get(c);
+            b.append(t == null ? c : t);
+        }
+        return b.toString();
+    }
+
     // ------------------------------------------------------------------ 標點
 
     static String normalize(String s) {
