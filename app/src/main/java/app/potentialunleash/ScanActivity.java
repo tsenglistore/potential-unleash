@@ -213,7 +213,7 @@ public class ScanActivity extends Activity {
     /**
      * 依閱讀順序把選取的行接起來：
      * 直排（大部分框是瘦長的）由右往左；橫排照辨識順序（由上往下）。
-     * 書上的換行常常只是排版，所以中文行直接接上；不相鄰的行之間才換行。
+     * 照書上的分段換行：同一段裡的行直接接上；段落結尾（這一行比較短）、下一行縮排、或中間跳過了幾行，才換行。
      */
     private void finishWithText() {
         List<Integer> sel = new ArrayList<>(picture.selected);
@@ -233,13 +233,28 @@ public class ScanActivity extends Activity {
             });
         }
         StringBuilder out = new StringBuilder();
-        int prevPos = -10;
+        // 整頁的行尾、行首位置（取中位數），用來判斷「短行」和「縮排」
+        List<Integer> ends = new ArrayList<>(), starts = new ArrayList<>(), sizes = new ArrayList<>();
+        for (Rect r : lineBoxes) {
+            boolean tallBox = r.height() > r.width() * 1.3f;
+            if (tallBox != vertical) continue;
+            ends.add(vertical ? r.bottom : r.right);
+            starts.add(vertical ? r.top : r.left);
+            sizes.add(vertical ? r.width() : r.height());
+        }
+        int endLine = median(ends), startLine = median(starts), charSize = Math.max(1, median(sizes));
+        int prevPos = -10, prevIdx = -1;
         for (int pos = 0; pos < order.size(); pos++) {
             int i = order.get(pos);
             if (!picture.selected.contains(i)) continue;
             String t = lineTexts.get(i);
             if (out.length() > 0) {
-                if (pos != prevPos + 1) {
+                Rect pr = lineBoxes.get(prevIdx), cr = lineBoxes.get(i);
+                int prEnd = vertical ? pr.bottom : pr.right;
+                int crStart = vertical ? cr.top : cr.left;
+                boolean shortLine = prEnd < endLine - charSize * 1.5f;      // 上一行沒寫滿：段落結束
+                boolean indent = crStart > startLine + charSize * 0.8f;     // 這一行有縮排：新段落
+                if (pos != prevPos + 1 || shortLine || indent) {
                     out.append('\n');                       // 中間跳過了幾行：另起一段
                 } else {
                     char last = out.charAt(out.length() - 1);
@@ -249,13 +264,20 @@ public class ScanActivity extends Activity {
             }
             out.append(t);
             prevPos = pos;
+            prevIdx = i;
         }
         // 行與行接起來後再整理一次（行尾的標點可能要看下一行才知道是中文）
         setResult(RESULT_OK, new Intent().putExtra(EXTRA_TEXT, normalize(out.toString())));
         finish();
     }
 
-    /** 中文旁邊的半形標點換成全形；中文字之間多出來的空格拿掉 */
+    private static int median(List<Integer> v) {
+        if (v.isEmpty()) return 0;
+        List<Integer> c = new ArrayList<>(v);
+        Collections.sort(c);
+        return c.get(c.size() / 2);
+    }
+
     // ------------------------------------------------------------------ 簡體轉繁體
 
     /** 簡→繁字表（OpenCC，只收「純簡體字」：本身在繁體也會用到的字，如 台、后、里、面，不轉） */
