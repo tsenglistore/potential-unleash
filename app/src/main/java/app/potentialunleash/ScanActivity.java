@@ -20,13 +20,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.google.mlkit.common.MlKitException;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.Text;
-import com.google.mlkit.vision.text.TextRecognition;
-import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
-
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,18 +27,16 @@ import java.util.List;
 
 /**
  * 拍照取字：拍下書頁 → 辨識每一行 → 點選要的行 → 文字回到筆記。
- * 用 Google ML Kit 在手機上辨識（中文模型第一次使用時自動下載）。照片用完就刪。
+ * 用 PaddleOCR（PP-OCRv6 small）在手機上離線辨識，模型包在 App 裡。照片用完就刪。
  */
 public class ScanActivity extends Activity {
 
     static final String EXTRA_TEXT = "text";
     private static final int REQ_CAMERA = 1;
     private static final int MAX_SIDE = 4096;   // 盡量用原始解析度，小字、相近的字比較辨識得出來
-    private static final int MAX_RETRY = 20;
 
     private LineSelectView picture;
     private TextView status, selectAllBtn, addBtn;
-    private TextRecognizer recognizer;
     private final List<String> lineTexts = new ArrayList<>();
     private final List<Rect> lineBoxes = new ArrayList<>();
     private Bitmap photo;
@@ -54,7 +45,13 @@ public class ScanActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        recognizer = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+        // 趁使用者拍照的時候先把辨識模型載入，拍完就能馬上辨識
+        new Thread(() -> {
+            try {
+                PaddleOcr.get(this);
+            } catch (Throwable ignored) {
+            }
+        }).start();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -139,7 +136,7 @@ public class ScanActivity extends Activity {
                 lineTexts.clear();
                 lineBoxes.clear();
                 updateButtons();
-                recognize(0);
+                recognize();
             });
         }).start();
     }
@@ -164,34 +161,36 @@ public class ScanActivity extends Activity {
 
     // ------------------------------------------------------------------ 辨識
 
-    private void recognize(int attempt) {
+    private void recognize() {
         if (photo == null || isFinishing()) return;
-        status.setText(attempt == 0 ? "辨識文字中…" : "第一次使用，正在下載中文辨識模型，請稍候…");
-        recognizer.process(InputImage.fromBitmap(photo, 0))
-                .addOnSuccessListener(this::showLines)
-                .addOnFailureListener(e -> {
-                    boolean downloading = e instanceof MlKitException
-                            && ((MlKitException) e).getErrorCode() == MlKitException.UNAVAILABLE;
-                    if (downloading && attempt < MAX_RETRY) {
-                        status.setText("第一次使用，正在下載中文辨識模型，請稍候…（需要網路）");
-                        main.postDelayed(() -> recognize(attempt + 1), 3000);
-                    } else {
-                        status.setText("辨識失敗：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
-                    }
-                });
+        status.setText("辨識文字中…");
+        Bitmap b = photo;
+        new Thread(() -> {
+            List<PaddleOcr.Line> lines = null;
+            String error = null;
+            try {
+                lines = PaddleOcr.get(this).recognize(b);
+            } catch (Throwable e) {
+                error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            List<PaddleOcr.Line> result = lines;
+            String err = error;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed() || b != photo) return;
+                if (result == null) status.setText("辨識失敗：" + err);
+                else showLines(result);
+            });
+        }).start();
     }
 
-    private void showLines(Text result) {
+    private void showLines(List<PaddleOcr.Line> result) {
         lineTexts.clear();
         lineBoxes.clear();
-        for (Text.TextBlock block : result.getTextBlocks()) {
-            for (Text.Line line : block.getLines()) {
-                Rect r = line.getBoundingBox();
-                String t = normalize(toTraditional(line.getText().trim()));
-                if (r == null || t.isEmpty()) continue;
-                lineTexts.add(t);
-                lineBoxes.add(r);
-            }
+        for (PaddleOcr.Line line : result) {
+            String t = normalize(toTraditional(line.text));
+            if (t.isEmpty() || line.box.isEmpty()) continue;
+            lineTexts.add(t);
+            lineBoxes.add(line.box);
         }
         picture.setBoxes(lineBoxes);
         status.setText(lineTexts.isEmpty() ? "沒有找到文字，換個角度或光線重拍看看"
@@ -358,7 +357,6 @@ public class ScanActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        recognizer.close();
         if (isFinishing()) {
             //noinspection ResultOfMethodCallIgnored
             CaptureProvider.file(this).delete();

@@ -13,6 +13,13 @@ android {
         // 版本號跟著 GitHub 編譯次數自動增加
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
         versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+        // 只放 64 位元 ARM（現在的手機都是），辨識引擎的程式庫才不會讓 APK 太大
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    // 辨識模型不壓縮，載入比較快
+    androidResources {
+        noCompress 'onnx'
     }
 
     // 簽名金鑰不放在 repo 裡：編譯時由 GitHub Secrets 還原成 app/release.p12
@@ -47,6 +54,6 @@ android {
 dependencies {
     // Google 帳號授權（雲端硬碟備份用）
     implementation 'com.google.android.gms:play-services-auth:21.2.0'
-    // 拍照取字：Google ML Kit 中文文字辨識（模型第一次使用時由 Google Play 服務下載，APK 不會變大）
-    implementation 'com.google.android.gms:play-services-mlkit-text-recognition-chinese:16.0.1'
+    // 拍照取字：用 ONNX Runtime 在手機上執行 PaddleOCR（PP-OCRv6 small）模型
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
 }
