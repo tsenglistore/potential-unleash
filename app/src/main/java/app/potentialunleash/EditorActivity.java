@@ -49,6 +49,7 @@ public class EditorActivity extends Activity {
 
     private static final int REQ_VOICE = 1;
     private static final int REQ_IMAGES = 2;
+    private static final int REQ_SCAN = 4;
     private static final Pattern URL = Pattern.compile("https?://\\S+");
 
     private boolean whoamiMode;
@@ -196,7 +197,9 @@ public class EditorActivity extends Activity {
         row.addView(Ui.iconButton(this, R.drawable.ic_mic, R.color.icon, "語音輸入", v -> startVoice()));
         if (!whoamiMode) {
             row.addView(Ui.iconButton(this, R.drawable.ic_image, R.color.icon, "加入圖片", v -> pickImages()));
-            row.addView(Ui.iconButton(this, R.drawable.ic_tag, R.color.icon, "加入標籤", v -> addTag()));
+            // 拍照取字（標籤已經有上方的「＋ 標籤」，這裡不再放標籤圖示）
+            row.addView(Ui.iconButton(this, R.drawable.ic_camera, R.color.icon, "拍照取字",
+                    v -> startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN)));
             View spacer = new View(this);
             row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
             principleToggle = Ui.text(this, "", 13, R.color.gold, true);
@@ -485,7 +488,10 @@ public class EditorActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
-        if (requestCode == REQ_VOICE) {
+        if (requestCode == REQ_SCAN) {
+            String text = data.getStringExtra(ScanActivity.EXTRA_TEXT);
+            if (text != null && !text.isEmpty()) insertAtCursor(bodyEdit, text);
+        } else if (requestCode == REQ_VOICE) {
             ArrayList<String> res = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (res != null && !res.isEmpty()) {
                 EditText target = lastFocused != null ? lastFocused : bodyEdit;

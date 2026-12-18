@@ -61,6 +61,21 @@
             android:name=".RecoveryActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
+        <!-- 拍照取字 -->
+        <activity
+            android:name=".ScanActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+        <provider
+            android:name=".CaptureProvider"
+            android:authorities="app.potentialunleash.capture"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <!-- 安裝後就先在背景下載中文辨識模型 -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr_chinese" />
+
         <activity
             android:name=".SettingsActivity"
             android:exported="false" />

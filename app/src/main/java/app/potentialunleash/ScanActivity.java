@@ -1,0 +1,272 @@
+package app.potentialunleash;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.util.Size;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.google.mlkit.common.MlKitException;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 拍照取字：拍下書頁 → 辨識每一行 → 點選要的行 → 文字回到筆記。
+ * 用 Google ML Kit 在手機上辨識（中文模型第一次使用時自動下載）。照片用完就刪。
+ */
+public class ScanActivity extends Activity {
+
+    static final String EXTRA_TEXT = "text";
+    private static final int REQ_CAMERA = 1;
+    private static final int MAX_SIDE = 2560;
+    private static final int MAX_RETRY = 20;
+
+    private LineSelectView picture;
+    private TextView status, selectAllBtn, addBtn;
+    private TextRecognizer recognizer;
+    private final List<String> lineTexts = new ArrayList<>();
+    private final List<Rect> lineBoxes = new ArrayList<>();
+    private Bitmap photo;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        recognizer = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF000000);
+
+        Ui.TopBar bar = Ui.topBar(this, "拍照取字", true);
+        bar.addAction(R.drawable.ic_camera, "重拍", v -> launchCamera());
+        root.addView(bar.view);
+
+        status = Ui.text(this, "", 14, android.R.color.white, false);
+        status.setTextColor(0xFFFFFFFF);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+        root.addView(status, Ui.matchWrap());
+
+        FrameLayout frame = new FrameLayout(this);
+        picture = new LineSelectView(this);
+        picture.listener = this::updateButtons;
+        frame.addView(picture, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(frame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER_VERTICAL);
+        buttons.setBackgroundColor(Ui.color(this, R.color.nav_bg));
+        buttons.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        selectAllBtn = Ui.pill(this, "全選", false, v -> picture.selectAll(picture.selected.size() < picture.count()));
+        buttons.addView(selectAllBtn, Ui.wrap());
+        buttons.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        addBtn = Ui.pill(this, "加入筆記", true, v -> finishWithText());
+        buttons.addView(addBtn, Ui.wrap());
+        root.addView(buttons, Ui.matchWrap());
+
+        setContentView(root);
+        Ui.fitSystemBars(this, root);
+        updateButtons();
+
+        // 被系統重建時（例如拍照時記憶體不足），等相機結果回來就好，不要再開一次相機
+        if (savedInstanceState == null) launchCamera();
+        else status.setText("讀取照片中…");
+    }
+
+    private void launchCamera() {
+        //noinspection ResultOfMethodCallIgnored
+        CaptureProvider.file(this).delete();
+        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        i.putExtra(MediaStore.EXTRA_OUTPUT, CaptureProvider.URI);
+        i.setClipData(ClipData.newRawUri("", CaptureProvider.URI));
+        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(i, REQ_CAMERA);
+            status.setText("拍下想要的那一頁");
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "找不到相機 App", Toast.LENGTH_LONG).show();
+            finish();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_CAMERA) return;
+        File f = CaptureProvider.file(this);
+        if (resultCode != RESULT_OK || !f.exists() || f.length() == 0) {
+            if (photo == null) finish();     // 第一次就取消：直接回到筆記
+            return;
+        }
+        status.setText("讀取照片中…");
+        new Thread(() -> {
+            Bitmap b = decode(f);
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();      // 只要文字，照片用完就刪
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (b == null) {
+                    status.setText("照片讀取失敗，請按右上角重拍");
+                    return;
+                }
+                photo = b;
+                picture.setImage(b);
+                lineTexts.clear();
+                lineBoxes.clear();
+                updateButtons();
+                recognize(0);
+            });
+        }).start();
+    }
+
+    /** 讀照片（自動轉正），最長邊縮到 2560，辨識夠清楚又不會太慢 */
+    private static Bitmap decode(File f) {
+        try {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(f), (decoder, info, src) -> {
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                Size s = info.getSize();
+                int longest = Math.max(s.getWidth(), s.getHeight());
+                if (longest > MAX_SIDE) {
+                    float k = MAX_SIDE / (float) longest;
+                    decoder.setTargetSize(Math.max(1, Math.round(s.getWidth() * k)),
+                            Math.max(1, Math.round(s.getHeight() * k)));
+                }
+            });
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ 辨識
+
+    private void recognize(int attempt) {
+        if (photo == null || isFinishing()) return;
+        status.setText(attempt == 0 ? "辨識文字中…" : "第一次使用，正在下載中文辨識模型，請稍候…");
+        recognizer.process(InputImage.fromBitmap(photo, 0))
+                .addOnSuccessListener(this::showLines)
+                .addOnFailureListener(e -> {
+                    boolean downloading = e instanceof MlKitException
+                            && ((MlKitException) e).getErrorCode() == MlKitException.UNAVAILABLE;
+                    if (downloading && attempt < MAX_RETRY) {
+                        status.setText("第一次使用，正在下載中文辨識模型，請稍候…（需要網路）");
+                        main.postDelayed(() -> recognize(attempt + 1), 3000);
+                    } else {
+                        status.setText("辨識失敗：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                    }
+                });
+    }
+
+    private void showLines(Text result) {
+        lineTexts.clear();
+        lineBoxes.clear();
+        for (Text.TextBlock block : result.getTextBlocks()) {
+            for (Text.Line line : block.getLines()) {
+                Rect r = line.getBoundingBox();
+                String t = line.getText().trim();
+                if (r == null || t.isEmpty()) continue;
+                lineTexts.add(t);
+                lineBoxes.add(r);
+            }
+        }
+        picture.setBoxes(lineBoxes);
+        status.setText(lineTexts.isEmpty() ? "沒有找到文字，換個角度或光線重拍看看"
+                : "找到 " + lineTexts.size() + " 行。點選要的行，手指劃過可以連續選");
+        updateButtons();
+    }
+
+    private void updateButtons() {
+        int n = picture.selected.size();
+        boolean all = picture.count() > 0 && n == picture.count();
+        selectAllBtn.setText(all ? "清除" : "全選");
+        selectAllBtn.setVisibility(picture.count() == 0 ? View.INVISIBLE : View.VISIBLE);
+        addBtn.setText(n == 0 ? "加入筆記" : "加入筆記（" + n + " 行）");
+        addBtn.setEnabled(n > 0);
+        addBtn.setAlpha(n > 0 ? 1f : 0.4f);
+    }
+
+    // ------------------------------------------------------------------ 組合文字
+
+    /**
+     * 依閱讀順序把選取的行接起來：
+     * 直排（大部分框是瘦長的）由右往左；橫排照辨識順序（由上往下）。
+     * 書上的換行常常只是排版，所以中文行直接接上；不相鄰的行之間才換行。
+     */
+    private void finishWithText() {
+        List<Integer> sel = new ArrayList<>(picture.selected);
+        if (sel.isEmpty()) return;
+        int tall = 0;
+        for (int i : sel) {
+            Rect r = lineBoxes.get(i);
+            if (r.height() > r.width() * 1.3f) tall++;
+        }
+        boolean vertical = tall * 2 > sel.size();
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < lineBoxes.size(); i++) order.add(i);
+        if (vertical) {
+            Collections.sort(order, (x, y) -> {
+                int c = Integer.compare(lineBoxes.get(y).centerX(), lineBoxes.get(x).centerX());
+                return c != 0 ? c : Integer.compare(lineBoxes.get(x).top, lineBoxes.get(y).top);
+            });
+        }
+        StringBuilder out = new StringBuilder();
+        int prevPos = -10;
+        for (int pos = 0; pos < order.size(); pos++) {
+            int i = order.get(pos);
+            if (!picture.selected.contains(i)) continue;
+            String t = lineTexts.get(i);
+            if (out.length() > 0) {
+                if (pos != prevPos + 1) {
+                    out.append('\n');                       // 中間跳過了幾行：另起一段
+                } else {
+                    char last = out.charAt(out.length() - 1);
+                    char first = t.charAt(0);
+                    if (isLatin(last) && isLatin(first)) out.append(' ');   // 英文單字之間補空白
+                }
+            }
+            out.append(t);
+            prevPos = pos;
+        }
+        setResult(RESULT_OK, new Intent().putExtra(EXTRA_TEXT, out.toString()));
+        finish();
+    }
+
+    private static boolean isLatin(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || c == ',' || c == '.' || c == ';' || c == ':' || c == '!' || c == '?';
+    }
+
+    @Override
+    protected void onDestroy() {
+        recognizer.close();
+        if (isFinishing()) {
+            //noinspection ResultOfMethodCallIgnored
+            CaptureProvider.file(this).delete();
+        }
+        super.onDestroy();
+    }
+}

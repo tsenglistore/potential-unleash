@@ -47,4 +47,6 @@ android {
 dependencies {
     // Google 帳號授權（雲端硬碟備份用）
     implementation 'com.google.android.gms:play-services-auth:21.2.0'
+    // 拍照取字：Google ML Kit 中文文字辨識（模型第一次使用時由 Google Play 服務下載，APK 不會變大）
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition-chinese:16.0.1'
 }
