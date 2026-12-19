@@ -96,7 +96,7 @@ final class IdeasPage {
         selectAllBtn.setBackground(Ui.selectable(a));
         selectAllBtn.setOnClickListener(v -> toggleSelectAll());
         selectBar.addView(selectAllBtn, Ui.wrap());
-        selectBar.addView(Ui.iconButton(a, R.drawable.ic_move_folder, R.color.accent, "歸入專案", v -> moveSelected()));
+        selectBar.addView(Ui.iconButton(a, R.drawable.ic_move_folder, R.color.accent, "整理到專案或心法", v -> moveSelected()));
         selectBar.addView(Ui.iconButton(a, R.drawable.ic_delete, R.color.error, "刪除選取的靈感", v -> confirmDeleteSelected()));
         selectBar.setVisibility(View.GONE);
         LinearLayout.LayoutParams sbl = Ui.matchWrap();
@@ -274,7 +274,11 @@ final class IdeasPage {
     private void moveSelected() {
         if (selected.isEmpty()) return;
         List<String> ids = new ArrayList<>(selected);
-        ProjectPicker.pick(a, "把 " + ids.size() + " 則靈感歸入哪個專案？", null, false, pid -> moveTo(ids, pid));
+        ProjectPicker.pick(a, "把 " + ids.size() + " 則靈感整理到哪裡？", null, false, pid -> moveTo(ids, pid),
+                () -> WisdomActivity.saveIdeas(a, ids, () -> {
+                    if (selecting) exitSelection();
+                    refresh();
+                }));
     }
 
     private void moveTo(List<String> ids, String pid) {
@@ -283,6 +287,10 @@ final class IdeasPage {
         Toast.makeText(a, "已把 " + ids.size() + " 則靈感歸入「" + (p == null ? "" : p.name) + "」",
                 Toast.LENGTH_SHORT).show();
         if (selecting) exitSelection();
+        refresh();
+    }
+
+    private void refreshAfterMove() {
         refresh();
     }
 
@@ -363,11 +371,12 @@ final class IdeasPage {
             });
             heart.setFocusable(false);
             // 一鍵歸入專案
-            folder = Ui.iconButton(a, R.drawable.ic_move_folder, R.color.icon, "歸入專案", v -> {
+            folder = Ui.iconButton(a, R.drawable.ic_move_folder, R.color.icon, "整理到專案或心法", v -> {
                 if (idea == null) return;
                 List<String> one = new ArrayList<>();
                 one.add(idea.id);
-                ProjectPicker.pick(a, "歸入哪個專案？", null, false, pid -> moveTo(one, pid));
+                ProjectPicker.pick(a, "整理到哪裡？", null, false, pid -> moveTo(one, pid),
+                        () -> WisdomActivity.saveIdeas(a, one, IdeasPage.this::refreshAfterMove));
             });
             folder.setFocusable(false);
             for (ImageView b : new ImageView[]{heart, folder}) {

@@ -49,6 +49,8 @@ final class NoteStore {
     private static List<Reframe> reframes;
     private static List<Project> projects;
     private static List<Todo> todos;
+    private static List<WisdomFolder> wisdomFolders;
+    private static List<Wisdom> wisdoms;
     private static boolean reframeHideAll;          // 一鍵隱藏所有負面想法
     private static long reframeSettingsUpdated;
     private static final List<RecoveryStep> recovery = new ArrayList<>();
@@ -74,6 +76,8 @@ final class NoteStore {
         reframes = new ArrayList<>();
         projects = new ArrayList<>();
         todos = new ArrayList<>();
+        wisdomFolders = new ArrayList<>();
+        wisdoms = new ArrayList<>();
         File f = new File(ctx.getFilesDir(), FILE);
         if (f.exists()) {
             try {
@@ -84,7 +88,9 @@ final class NoteStore {
                 f.renameTo(new File(ctx.getFilesDir(), "notes.broken." + System.currentTimeMillis() + ".json"));
             }
         }
-        if (seedProjects()) persist(ctx);
+        boolean seeded = seedProjects();
+        if (seedWisdomFolder()) seeded = true;
+        if (seeded) persist(ctx);
     }
 
     /** 預設專案：固定 id、修改時間很早，所以雲端或手機上改過的版本一定優先；刪掉後不會再出現 */
@@ -93,6 +99,20 @@ final class NoteStore {
             {"seed-app-dev", "App 開發"},
             {"seed-shopee", "蝦皮工作流程"},
     };
+
+    /** 預設心法資料夾（規則同預設專案） */
+    private static boolean seedWisdomFolder() {
+        String id = "seed-contest";
+        if (deleted.containsKey(id)) return false;
+        for (WisdomFolder f : wisdomFolders) if (f.id.equals(id)) return false;
+        WisdomFolder f = new WisdomFolder();
+        f.id = id;
+        f.name = "比賽心法";
+        f.created = 1;
+        f.updated = 1;
+        wisdomFolders.add(f);
+        return true;
+    }
 
     private static boolean seedProjects() {
         boolean added = false;
@@ -120,6 +140,22 @@ final class NoteStore {
         reframes.clear();
         projects.clear();
         todos.clear();
+        wisdomFolders.clear();
+        wisdoms.clear();
+        JSONArray wfa = o.optJSONArray("wisdomFolders");
+        if (wfa != null) {
+            for (int i = 0; i < wfa.length(); i++) {
+                JSONObject j = wfa.optJSONObject(i);
+                if (j != null) wisdomFolders.add(WisdomFolder.fromJson(j));
+            }
+        }
+        JSONArray wa = o.optJSONArray("wisdoms");
+        if (wa != null) {
+            for (int i = 0; i < wa.length(); i++) {
+                JSONObject j = wa.optJSONObject(i);
+                if (j != null) wisdoms.add(Wisdom.fromJson(j));
+            }
+        }
         JSONArray pa = o.optJSONArray("projects");
         if (pa != null) {
             for (int i = 0; i < pa.length(); i++) {
@@ -530,6 +566,150 @@ final class NoteStore {
                 if (it.next().id.equals(idea.id)) it.remove();
             }
             deleted.put(idea.id, now);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    // ------------------------------------------------------------------ 心法
+
+    /** 心法資料夾（依建立順序） */
+    static List<WisdomFolder> wisdomFolders(Context ctx) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<WisdomFolder> out = new ArrayList<>();
+            for (WisdomFolder f : wisdomFolders) out.add(f.copy());
+            Collections.sort(out, (a, b) -> Long.compare(a.created, b.created));
+            return out;
+        }
+    }
+
+    static WisdomFolder wisdomFolder(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (WisdomFolder f : wisdomFolders) if (f.id.equals(id)) return f.copy();
+            return null;
+        }
+    }
+
+    static void saveWisdomFolder(Context ctx, WisdomFolder folder) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            folder.updated = System.currentTimeMillis();
+            WisdomFolder copy = folder.copy();
+            boolean found = false;
+            for (int i = 0; i < wisdomFolders.size(); i++) {
+                if (wisdomFolders.get(i).id.equals(copy.id)) {
+                    wisdomFolders.set(i, copy);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) wisdomFolders.add(copy);
+            deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 刪除資料夾，連同裡面的心法 */
+    static void deleteWisdomFolder(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Iterator<WisdomFolder> it = wisdomFolders.iterator(); it.hasNext(); ) {
+                if (it.next().id.equals(id)) it.remove();
+            }
+            deleted.put(id, now);
+            for (Iterator<Wisdom> it = wisdoms.iterator(); it.hasNext(); ) {
+                Wisdom w = it.next();
+                if (id.equals(w.folder)) {
+                    it.remove();
+                    deleted.put(w.id, now);
+                }
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 某個資料夾的心法（最新的在前） */
+    static List<Wisdom> wisdomsOf(Context ctx, String folderId) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<Wisdom> out = new ArrayList<>();
+            for (Wisdom w : wisdoms) if (folderId.equals(w.folder)) out.add(w.copy());
+            Collections.sort(out, (a, b) -> Long.compare(b.created, a.created));
+            return out;
+        }
+    }
+
+    static void saveWisdom(Context ctx, Wisdom w) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            w.updated = System.currentTimeMillis();
+            Wisdom copy = w.copy();
+            boolean found = false;
+            for (int i = 0; i < wisdoms.size(); i++) {
+                if (wisdoms.get(i).id.equals(copy.id)) {
+                    wisdoms.set(i, copy);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) wisdoms.add(copy);
+            deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    static void deleteWisdom(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Iterator<Wisdom> it = wisdoms.iterator(); it.hasNext(); ) {
+                if (it.next().id.equals(id)) it.remove();
+            }
+            deleted.put(id, System.currentTimeMillis());
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 靈感存成心法：原文照搬（保留當初的時間），靈感頁就不再顯示 */
+    static void ideasToWisdom(Context ctx, java.util.Collection<String> ideaIds, String folderId) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Iterator<Idea> it = ideas.iterator(); it.hasNext(); ) {
+                Idea i = it.next();
+                if (!ideaIds.contains(i.id)) continue;
+                Wisdom w = Wisdom.create(folderId, i.text.trim());
+                w.created = i.created;
+                w.updated = now;
+                wisdoms.add(w);
+                it.remove();
+                deleted.put(i.id, now);
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 心法移回靈感頁 */
+    static void wisdomToIdea(Context ctx, Wisdom w) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Iterator<Wisdom> it = wisdoms.iterator(); it.hasNext(); ) {
+                if (it.next().id.equals(w.id)) it.remove();
+            }
+            deleted.put(w.id, now);
+            Idea i = Idea.create();
+            i.text = w.text;
+            i.created = w.created;
+            i.updated = now;
+            ideas.add(i);
             persist(ctx);
         }
         changed(ctx);
@@ -971,6 +1151,8 @@ final class NoteStore {
             // 3b4. 專案、待辦（規則同靈感）
             if (mergeList(projects, o.optJSONArray("projects"), Project::fromJson, x -> x.id, x -> x.updated)) changed = true;
             if (mergeList(todos, o.optJSONArray("todos"), Todo::fromJson, x -> x.id, x -> x.updated)) changed = true;
+            if (mergeList(wisdomFolders, o.optJSONArray("wisdomFolders"), WisdomFolder::fromJson, x -> x.id, x -> x.updated)) changed = true;
+            if (mergeList(wisdoms, o.optJSONArray("wisdoms"), Wisdom::fromJson, x -> x.id, x -> x.updated)) changed = true;
             // 3c. 復原流程：整份以最後修改較新的為準
             JSONObject rc = o.optJSONObject("recovery");
             if (rc != null && rc.optLong("updated", 0) > recoveryUpdated) {
@@ -1069,6 +1251,12 @@ final class NoteStore {
         JSONArray toa = new JSONArray();
         for (Todo t : todos) toa.put(t.toJson());
         o.put("todos", toa);
+        JSONArray wfa = new JSONArray();
+        for (WisdomFolder f : wisdomFolders) wfa.put(f.toJson());
+        o.put("wisdomFolders", wfa);
+        JSONArray wa = new JSONArray();
+        for (Wisdom w : wisdoms) wa.put(w.toJson());
+        o.put("wisdoms", wa);
         JSONObject rs = new JSONObject();
         rs.put("hideAll", reframeHideAll);
         rs.put("updated", reframeSettingsUpdated);

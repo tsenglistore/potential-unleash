@@ -28,9 +28,18 @@ final class ProjectPicker {
      * 最下面可以直接新增專案。
      */
     static void pick(Activity a, String title, String current, boolean allowNone, Picked cb) {
+        pick(a, title, current, allowNone, cb, null);
+    }
+
+    /** toWisdom 不是 null 時，清單最上面多一個「存成心法」 */
+    static void pick(Activity a, String title, String current, boolean allowNone, Picked cb, Runnable toWisdom) {
         List<Project> list = NoteStore.projects(a, false);
         List<String> labels = new ArrayList<>();
         List<String> ids = new ArrayList<>();
+        if (toWisdom != null) {
+            labels.add("💎 存成心法（價值觀、可重複使用的話）…");
+            ids.add("\u0000wisdom");
+        }
         for (Project p : list) {
             labels.add((p.id.equals(current) ? "✓ " : "") + p.name);
             ids.add(p.id);
@@ -45,7 +54,8 @@ final class ProjectPicker {
                 .setTitle(title)
                 .setItems(labels.toArray(new String[0]), (d, w) -> {
                     String id = ids.get(w);
-                    if (id != null) cb.onPicked(id);
+                    if ("\u0000wisdom".equals(id)) toWisdom.run();
+                    else if (id != null) cb.onPicked(id);
                     else edit(a, null, p -> cb.onPicked(p.id));
                 })
                 .setNegativeButton("取消", null)

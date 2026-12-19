@@ -9,7 +9,7 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** 首頁「精華」：我是誰（預設只顯示前 3 行）、核心原則。 */
+/** 首頁「精華」：我是誰（預設只顯示前 3 行）、心法資料夾、核心原則。 */
 final class HomePage {
 
     final ScrollView view;
@@ -31,6 +31,7 @@ final class HomePage {
     void refresh() {
         column.removeAllViews();
         column.addView(whoamiCard());
+        column.addView(wisdomCard());
         column.addView(principlesCard());
     }
 
@@ -98,6 +99,36 @@ final class HomePage {
             body.setEllipsize(android.text.TextUtils.TruncateAt.END);
             toggle.setText("展開 ▾");
         }
+    }
+
+    // ------------------------------------------------------------------ 心法
+
+    private View wisdomCard() {
+        LinearLayout card = Ui.card(a);
+        card.addView(header("💎 心法", "＋ 資料夾", v -> WisdomActivity.newFolder(a, id -> WisdomActivity.open(a, id))));
+        List<WisdomFolder> folders = NoteStore.wisdomFolders(a);
+        if (folders.isEmpty()) {
+            TextView hint = Ui.text(a, "把想變成價值觀、以後還會用到的話收進資料夾。\n在「靈感」點卡片上的資料夾圖示，選「存成心法」。",
+                    14, R.color.text_secondary, false);
+            LinearLayout.LayoutParams lp = Ui.matchWrap();
+            lp.topMargin = Ui.dp(a, 8);
+            card.addView(hint, lp);
+            return card;
+        }
+        for (int i = 0; i < folders.size(); i++) {
+            WisdomFolder f = folders.get(i);
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 12));
+            row.setBackground(Ui.selectable(a));
+            row.addView(Ui.text(a, "📁  " + f.name, 15, R.color.text_primary, true), Ui.weight1());
+            row.addView(Ui.text(a, NoteStore.wisdomsOf(a, f.id).size() + " 則  ›", 13, R.color.text_secondary, false));
+            row.setOnClickListener(v -> WisdomActivity.open(a, f.id));
+            if (i > 0) card.addView(Ui.divider(a));
+            card.addView(row, Ui.matchWrap());
+        }
+        return card;
     }
 
     // ------------------------------------------------------------------ 核心原則
