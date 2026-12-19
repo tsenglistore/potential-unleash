@@ -96,6 +96,7 @@ final class IdeasPage {
         selectAllBtn.setBackground(Ui.selectable(a));
         selectAllBtn.setOnClickListener(v -> toggleSelectAll());
         selectBar.addView(selectAllBtn, Ui.wrap());
+        selectBar.addView(Ui.iconButton(a, R.drawable.ic_move_folder, R.color.accent, "歸入專案", v -> moveSelected()));
         selectBar.addView(Ui.iconButton(a, R.drawable.ic_delete, R.color.error, "刪除選取的靈感", v -> confirmDeleteSelected()));
         selectBar.setVisibility(View.GONE);
         LinearLayout.LayoutParams sbl = Ui.matchWrap();
@@ -171,7 +172,9 @@ final class IdeasPage {
 
     void refresh() {
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        List<Idea> all = NoteStore.ideas(a);
+        // 已經歸入專案的靈感移到專案頁，這裡只留還沒整理的
+        List<Idea> all = new ArrayList<>();
+        for (Idea i : NoteStore.ideas(a)) if (i.project.isEmpty()) all.add(i);
         int favTotal = 0;
         rows.clear();
         for (Idea i : all) {
@@ -268,6 +271,21 @@ final class IdeasPage {
                 .show();
     }
 
+    private void moveSelected() {
+        if (selected.isEmpty()) return;
+        List<String> ids = new ArrayList<>(selected);
+        ProjectPicker.pick(a, "把 " + ids.size() + " 則靈感歸入哪個專案？", null, false, pid -> moveTo(ids, pid));
+    }
+
+    private void moveTo(List<String> ids, String pid) {
+        NoteStore.moveIdeas(a, ids, pid);
+        Project p = NoteStore.project(a, pid);
+        Toast.makeText(a, "已把 " + ids.size() + " 則靈感歸入「" + (p == null ? "" : p.name) + "」",
+                Toast.LENGTH_SHORT).show();
+        if (selecting) exitSelection();
+        refresh();
+    }
+
     private static String preview(String s, int max) {
         String t = s.trim().replace('\n', ' ');
         return t.length() > max ? t.substring(0, max) + "…" : t;
@@ -311,6 +329,7 @@ final class IdeasPage {
         final LinearLayout root;
         final TextView text, date;
         final ImageView heart, check;
+        ImageView folder;
         final LinearLayout card;
         Idea idea;
 
@@ -343,7 +362,24 @@ final class IdeasPage {
                 refresh();
             });
             heart.setFocusable(false);
-            card.addView(heart);
+            // 一鍵歸入專案
+            folder = Ui.iconButton(a, R.drawable.ic_move_folder, R.color.icon, "歸入專案", v -> {
+                if (idea == null) return;
+                List<String> one = new ArrayList<>();
+                one.add(idea.id);
+                ProjectPicker.pick(a, "歸入哪個專案？", null, false, pid -> moveTo(one, pid));
+            });
+            folder.setFocusable(false);
+            for (ImageView b : new ImageView[]{heart, folder}) {
+                int ip = Ui.dp(a, 9);
+                b.setPadding(ip, ip, ip, ip);
+                b.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 42), Ui.dp(a, 42)));
+            }
+            LinearLayout icons = new LinearLayout(a);
+            icons.setOrientation(LinearLayout.VERTICAL);
+            icons.addView(heart);
+            icons.addView(folder);
+            card.addView(icons);
             // 多選時，愛心換成勾勾
             check = new ImageView(a);
             check.setImageResource(R.drawable.ic_check);
@@ -369,6 +405,7 @@ final class IdeasPage {
             heart.setContentDescription(i.favorite ? "移出我的最愛" : "加入我的最愛");
             boolean sel = selecting && selected.contains(i.id);
             heart.setVisibility(selecting ? View.GONE : View.VISIBLE);
+            folder.setVisibility(selecting ? View.GONE : View.VISIBLE);
             check.setVisibility(sel ? View.VISIBLE : View.GONE);
             card.setBackground(sel
                     ? Ui.roundStroke(Ui.color(a, R.color.accent_soft), Ui.color(a, R.color.accent), Ui.dp(a, 2), Ui.dp(a, 16))

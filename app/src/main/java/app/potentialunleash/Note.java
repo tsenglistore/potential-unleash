@@ -22,6 +22,7 @@ final class Note {
     final List<String> tags = new ArrayList<>();     // 標籤（不含 #），顯示在內文下方
     boolean principle;                               // 是否升級成「核心原則」
     long principleAt;                                // 升級成原則的時間（決定首頁排序）
+    String project = "";                            // 屬於哪個專案（空白 = 沒有）
     long created;
     long updated;
 
@@ -136,6 +137,7 @@ final class Note {
         o.put("tags", tg);
         o.put("principle", principle);
         o.put("principleAt", principleAt);
+        o.put("project", project);
         o.put("created", created);
         o.put("updated", updated);
         return o;
@@ -168,6 +170,7 @@ final class Note {
         }
         n.principle = o.optBoolean("principle", false);
         n.principleAt = o.optLong("principleAt", 0);
+        n.project = o.optString("project", "");
         n.created = o.optLong("created", System.currentTimeMillis());
         n.updated = o.optLong("updated", n.created);
         return n;

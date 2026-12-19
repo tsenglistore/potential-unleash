@@ -11,6 +11,7 @@ final class Idea {
     String id;
     String text = "";
     boolean favorite;
+    String project = "";   // 歸入哪個專案（空白 = 還在靈感頁）
     long created;
     long updated;
 
@@ -27,6 +28,7 @@ final class Idea {
         i.id = id;
         i.text = text;
         i.favorite = favorite;
+        i.project = project;
         i.created = created;
         i.updated = updated;
         return i;
@@ -37,6 +39,7 @@ final class Idea {
         o.put("id", id);
         o.put("text", text);
         o.put("favorite", favorite);
+        o.put("project", project);
         o.put("created", created);
         o.put("updated", updated);
         return o;
@@ -47,6 +50,7 @@ final class Idea {
         i.id = o.optString("id", UUID.randomUUID().toString());
         i.text = o.optString("text", "");
         i.favorite = o.optBoolean("favorite", false);
+        i.project = o.optString("project", "");
         i.created = o.optLong("created", System.currentTimeMillis());
         i.updated = o.optLong("updated", i.created);
         return i;

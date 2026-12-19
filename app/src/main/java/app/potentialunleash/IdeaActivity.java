@@ -38,9 +38,17 @@ public class IdeaActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable saveTask = this::saveNow;
 
+    static final String EXTRA_PROJECT = "project";
+
     static void open(Context c, String id) {
+        open(c, id, null);
+    }
+
+    /** project 不是 null 時，新的靈感直接放進那個專案 */
+    static void open(Context c, String id, String project) {
         Intent i = new Intent(c, IdeaActivity.class);
         if (id != null) i.putExtra(EXTRA_ID, id);
+        if (project != null) i.putExtra(EXTRA_PROJECT, project);
         c.startActivity(i);
     }
 
@@ -52,6 +60,10 @@ public class IdeaActivity extends Activity {
         Idea existing = id == null ? null : NoteStore.idea(this, id);
         stored = existing != null;
         idea = stored ? existing : Idea.create();
+        if (!stored) {
+            String proj = getIntent().getStringExtra(EXTRA_PROJECT);
+            if (proj != null) idea.project = proj;
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

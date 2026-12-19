@@ -62,6 +62,16 @@ public class NoteActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.color(this, R.color.top_bar));
         Ui.TopBar bar = Ui.topBar(this, "筆記", true);
+        bar.addAction(R.drawable.ic_move_folder, "歸入專案", v -> {
+            if (note == null) return;
+            ProjectPicker.pick(this, "這則筆記屬於哪個專案？", note.project, true, pid -> {
+                note.project = pid;
+                NoteStore.save(this, note);
+                Project p = NoteStore.project(this, pid);
+                android.widget.Toast.makeText(this, p == null ? "已移出專案" : "已歸入「" + p.name + "」",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            });
+        });
         starButton = bar.addAction(R.drawable.ic_star_outline, "升級成核心原則", v -> togglePrinciple());
         bar.addAction(R.drawable.ic_edit, "編輯", v -> startActivity(
                 new Intent(this, EditorActivity.class).putExtra(EditorActivity.EXTRA_ID, noteId)));

@@ -46,6 +46,7 @@ public class EditorActivity extends Activity {
     static final String EXTRA_ID = "id";
     static final String EXTRA_TITLE = "title";
     static final String EXTRA_WHOAMI = "whoami";
+    static final String EXTRA_PROJECT = "project";
 
     private static final int REQ_VOICE = 1;
     private static final int REQ_IMAGES = 2;
@@ -67,7 +68,7 @@ public class EditorActivity extends Activity {
     private int imgWidth;
     private HorizontalScrollView tagScroll;
     private LinearLayout tagFlow;
-    private TextView principleToggle;
+    private TextView principleToggle, projectChip;
     private EditText lastFocused;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -81,6 +82,8 @@ public class EditorActivity extends Activity {
             Note existing = id == null ? null : NoteStore.get(this, id);
             isNew = existing == null;
             note = isNew ? Note.create() : existing;
+            String proj = in.getStringExtra(EXTRA_PROJECT);
+            if (isNew && proj != null) note.project = proj;
             originalImages.addAll(note.images);
         }
 
@@ -202,6 +205,18 @@ public class EditorActivity extends Activity {
                     v -> startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN)));
             View spacer = new View(this);
             row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+            // 歸入專案
+            projectChip = Ui.oneLine(Ui.text(this, "", 13, R.color.accent, true));
+            projectChip.setMaxWidth(Ui.dp(this, 130));
+            projectChip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+            projectChip.setOnClickListener(v -> ProjectPicker.pick(this, "這則筆記屬於哪個專案？", note.project, true, pid -> {
+                note.project = pid;
+                updateProjectChip();
+            }));
+            updateProjectChip();
+            LinearLayout.LayoutParams pcl = Ui.wrap();
+            pcl.setMarginEnd(Ui.dp(this, 8));
+            row.addView(projectChip, pcl);
             principleToggle = Ui.text(this, "", 13, R.color.gold, true);
             principleToggle.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
             principleToggle.setOnClickListener(v -> {
@@ -214,6 +229,14 @@ public class EditorActivity extends Activity {
         }
         row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
         return row;
+    }
+
+    private void updateProjectChip() {
+        Project p = NoteStore.project(this, note.project);
+        projectChip.setText(p == null ? "📁 專案" : "📁 " + p.name);
+        projectChip.setBackground(p != null
+                ? Ui.round(Ui.color(this, R.color.accent_soft), Ui.dp(this, 16))
+                : Ui.roundStroke(0, Ui.color(this, R.color.accent), Ui.dp(this, 1), Ui.dp(this, 16)));
     }
 
     private void updatePrincipleToggle() {
@@ -514,7 +537,7 @@ public class EditorActivity extends Activity {
     private String snapshot() {
         if (whoamiMode) return bodyEdit.getText().toString();
         return titleEdit.getText() + "\u0000" + RichText.toHtml(bodyEdit.getText())
-                + "\u0000" + note.principle + "\u0000" + note.tags;
+                + "\u0000" + note.principle + "\u0000" + note.tags + "\u0000" + note.project;
     }
 
     private boolean dirty() {

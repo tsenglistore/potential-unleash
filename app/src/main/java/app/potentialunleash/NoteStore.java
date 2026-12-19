@@ -47,6 +47,8 @@ final class NoteStore {
     private static List<Idea> ideas;
     private static List<Task> tasks;
     private static List<Reframe> reframes;
+    private static List<Project> projects;
+    private static List<Todo> todos;
     private static boolean reframeHideAll;          // 一鍵隱藏所有負面想法
     private static long reframeSettingsUpdated;
     private static final List<RecoveryStep> recovery = new ArrayList<>();
@@ -70,15 +72,45 @@ final class NoteStore {
         ideas = new ArrayList<>();
         tasks = new ArrayList<>();
         reframes = new ArrayList<>();
+        projects = new ArrayList<>();
+        todos = new ArrayList<>();
         File f = new File(ctx.getFilesDir(), FILE);
-        if (!f.exists()) return;
-        try {
-            readState(new JSONObject(new String(readAll(new FileInputStream(f)), StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            // 檔案壞掉時保留一份，避免被空資料覆蓋
-            //noinspection ResultOfMethodCallIgnored
-            f.renameTo(new File(ctx.getFilesDir(), "notes.broken." + System.currentTimeMillis() + ".json"));
+        if (f.exists()) {
+            try {
+                readState(new JSONObject(new String(readAll(new FileInputStream(f)), StandardCharsets.UTF_8)));
+            } catch (Exception e) {
+                // 檔案壞掉時保留一份，避免被空資料覆蓋
+                //noinspection ResultOfMethodCallIgnored
+                f.renameTo(new File(ctx.getFilesDir(), "notes.broken." + System.currentTimeMillis() + ".json"));
+            }
         }
+        if (seedProjects()) persist(ctx);
+    }
+
+    /** 預設專案：固定 id、修改時間很早，所以雲端或手機上改過的版本一定優先；刪掉後不會再出現 */
+    private static final String[][] SEEDS = {
+            {"seed-comfyui", "ComfyUI 優化"},
+            {"seed-app-dev", "App 開發"},
+            {"seed-shopee", "蝦皮工作流程"},
+    };
+
+    private static boolean seedProjects() {
+        boolean added = false;
+        for (int k = 0; k < SEEDS.length; k++) {
+            String id = SEEDS[k][0];
+            if (deleted.containsKey(id)) continue;
+            boolean exists = false;
+            for (Project p : projects) if (p.id.equals(id)) exists = true;
+            if (exists) continue;
+            Project p = new Project();
+            p.id = id;
+            p.name = SEEDS[k][1];
+            p.created = k + 1;
+            p.updated = k + 1;
+            projects.add(p);
+            added = true;
+        }
+        return added;
     }
 
     private static void readState(JSONObject o) {
@@ -86,6 +118,22 @@ final class NoteStore {
         ideas.clear();
         tasks.clear();
         reframes.clear();
+        projects.clear();
+        todos.clear();
+        JSONArray pa = o.optJSONArray("projects");
+        if (pa != null) {
+            for (int i = 0; i < pa.length(); i++) {
+                JSONObject j = pa.optJSONObject(i);
+                if (j != null) projects.add(Project.fromJson(j));
+            }
+        }
+        JSONArray toa = o.optJSONArray("todos");
+        if (toa != null) {
+            for (int i = 0; i < toa.length(); i++) {
+                JSONObject j = toa.optJSONObject(i);
+                if (j != null) todos.add(Todo.fromJson(j));
+            }
+        }
         JSONArray rf = o.optJSONArray("reframes");
         if (rf != null) {
             for (int i = 0; i < rf.length(); i++) {
@@ -325,6 +373,163 @@ final class NoteStore {
                     deleted.put(t.id, now);
                 }
             }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    // ------------------------------------------------------------------ 專案
+
+    /** 專案（archived = true 只要已封存的，false 只要進行中的），依建立順序 */
+    static List<Project> projects(Context ctx, boolean archived) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<Project> out = new ArrayList<>();
+            for (Project p : projects) if (p.archived == archived) out.add(p.copy());
+            Collections.sort(out, (a, b) -> Long.compare(a.created, b.created));
+            return out;
+        }
+    }
+
+    static Project project(Context ctx, String id) {
+        if (id == null || id.isEmpty()) return null;
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Project p : projects) if (p.id.equals(id)) return p.copy();
+            return null;
+        }
+    }
+
+    static void saveProject(Context ctx, Project project) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            project.updated = System.currentTimeMillis();
+            Project copy = project.copy();
+            boolean found = false;
+            for (int i = 0; i < projects.size(); i++) {
+                if (projects.get(i).id.equals(copy.id)) {
+                    projects.set(i, copy);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) projects.add(copy);
+            deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 刪除專案：裡面的靈感回到靈感頁、筆記取消歸屬（都不會刪掉），待辦一起刪除 */
+    static void deleteProject(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Iterator<Project> it = projects.iterator(); it.hasNext(); ) {
+                if (it.next().id.equals(id)) it.remove();
+            }
+            deleted.put(id, now);
+            for (Idea i : ideas) if (id.equals(i.project)) { i.project = ""; i.updated = now; }
+            for (Note n : notes) if (id.equals(n.project)) { n.project = ""; n.updated = now; }
+            for (Iterator<Todo> it = todos.iterator(); it.hasNext(); ) {
+                Todo t = it.next();
+                if (id.equals(t.project)) {
+                    it.remove();
+                    deleted.put(t.id, now);
+                }
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 把幾則靈感移到某個專案（projectId 空白 = 移回靈感頁） */
+    static void moveIdeas(Context ctx, java.util.Collection<String> ids, String projectId) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Idea i : ideas) {
+                if (ids.contains(i.id)) {
+                    i.project = projectId == null ? "" : projectId;
+                    i.updated = now;
+                }
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 某個專案的靈感（最新的在前） */
+    static List<Idea> ideasOf(Context ctx, String projectId) {
+        List<Idea> out = new ArrayList<>();
+        for (Idea i : ideas(ctx)) if (projectId.equals(i.project)) out.add(i);
+        return out;
+    }
+
+    /** 某個專案的筆記（最近修改的在前） */
+    static List<Note> notesOf(Context ctx, String projectId) {
+        List<Note> out = new ArrayList<>();
+        for (Note n : all(ctx)) if (projectId.equals(n.project)) out.add(n);
+        return out;
+    }
+
+    /** 某個專案的待辦（未完成在前，依建立順序；完成的在後） */
+    static List<Todo> todosOf(Context ctx, String projectId) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            List<Todo> out = new ArrayList<>();
+            for (Todo t : todos) if (projectId.equals(t.project)) out.add(t.copy());
+            Collections.sort(out, (a, b) -> {
+                if (a.done != b.done) return a.done ? 1 : -1;
+                return Long.compare(a.created, b.created);
+            });
+            return out;
+        }
+    }
+
+    static void saveTodo(Context ctx, Todo todo) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            todo.updated = System.currentTimeMillis();
+            Todo copy = todo.copy();
+            boolean found = false;
+            for (int i = 0; i < todos.size(); i++) {
+                if (todos.get(i).id.equals(copy.id)) {
+                    todos.set(i, copy);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) todos.add(copy);
+            deleted.remove(copy.id);
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    static void deleteTodo(Context ctx, String id) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            for (Iterator<Todo> it = todos.iterator(); it.hasNext(); ) {
+                if (it.next().id.equals(id)) it.remove();
+            }
+            deleted.put(id, System.currentTimeMillis());
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 靈感一鍵轉成待辦：新增待辦、刪掉原本的靈感（同一次存檔） */
+    static void ideaToTodo(Context ctx, Idea idea, String projectId) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            Todo t = Todo.create(projectId, idea.text.trim());
+            todos.add(t);
+            for (Iterator<Idea> it = ideas.iterator(); it.hasNext(); ) {
+                if (it.next().id.equals(idea.id)) it.remove();
+            }
+            deleted.put(idea.id, now);
             persist(ctx);
         }
         changed(ctx);
@@ -763,6 +968,9 @@ final class NoteStore {
                 reframeSettingsUpdated = rrs.optLong("updated", 0);
                 changed = true;
             }
+            // 3b4. 專案、待辦（規則同靈感）
+            if (mergeList(projects, o.optJSONArray("projects"), Project::fromJson, x -> x.id, x -> x.updated)) changed = true;
+            if (mergeList(todos, o.optJSONArray("todos"), Todo::fromJson, x -> x.id, x -> x.updated)) changed = true;
             // 3c. 復原流程：整份以最後修改較新的為準
             JSONObject rc = o.optJSONObject("recovery");
             if (rc != null && rc.optLong("updated", 0) > recoveryUpdated) {
@@ -780,6 +988,44 @@ final class NoteStore {
         }
         for (String img : orphanImages) ImageUtil.deleteImage(ctx, img);
         if (changed) notifyListeners();
+        return changed;
+    }
+
+    /** 通用合併：同 id 以修改時間較新的為準，刪除紀錄（刪除之後沒再改過的）套用。回傳有沒有改變 */
+    private static <T> boolean mergeList(List<T> local, JSONArray remote,
+                                         java.util.function.Function<JSONObject, T> parse,
+                                         java.util.function.Function<T, String> idOf,
+                                         java.util.function.ToLongFunction<T> updatedOf) {
+        boolean changed = false;
+        Map<String, T> byId = new LinkedHashMap<>();
+        for (T t : local) byId.put(idOf.apply(t), t);
+        if (remote != null) {
+            for (int k = 0; k < remote.length(); k++) {
+                JSONObject j = remote.optJSONObject(k);
+                if (j == null) continue;
+                T r = parse.apply(j);
+                String id = idOf.apply(r);
+                Long del = deleted.get(id);
+                if (del != null && del >= updatedOf.applyAsLong(r)) continue;
+                T l = byId.get(id);
+                if (l == null || updatedOf.applyAsLong(r) > updatedOf.applyAsLong(l)) {
+                    byId.put(id, r);
+                    changed = true;
+                }
+            }
+        }
+        for (Iterator<Map.Entry<String, T>> it = byId.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, T> e = it.next();
+            Long del = deleted.get(e.getKey());
+            if (del != null && del >= updatedOf.applyAsLong(e.getValue())) {
+                it.remove();
+                changed = true;
+            } else if (del != null) {
+                deleted.remove(e.getKey());
+            }
+        }
+        local.clear();
+        local.addAll(byId.values());
         return changed;
     }
 
@@ -817,6 +1063,12 @@ final class NoteStore {
         JSONArray rf = new JSONArray();
         for (Reframe r : reframes) rf.put(r.toJson());
         o.put("reframes", rf);
+        JSONArray pa = new JSONArray();
+        for (Project p : projects) pa.put(p.toJson());
+        o.put("projects", pa);
+        JSONArray toa = new JSONArray();
+        for (Todo t : todos) toa.put(t.toJson());
+        o.put("todos", toa);
         JSONObject rs = new JSONObject();
         rs.put("hideAll", reframeHideAll);
         rs.put("updated", reframeSettingsUpdated);
