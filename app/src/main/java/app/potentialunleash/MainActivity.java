@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
         // 筆記頁的＋：寫新筆記；專案頁的＋：新增專案；精華、靈感頁的＋：快速記下靈感
         f.setOnClickListener(v -> {
             if (currentTab == TAB_NOTES) startActivity(new Intent(this, EditorActivity.class));
-            else if (currentTab == TAB_PROJECTS) ProjectPicker.edit(this, null, p -> ProjectActivity.open(this, p.id));
+            else if (currentTab == TAB_PROJECTS) ProjectPicker.edit(this, null, np -> ProjectActivity.open(this, np.id));
             else IdeaActivity.open(this, null);
         });
         return f;
