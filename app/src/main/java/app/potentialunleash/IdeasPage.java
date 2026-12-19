@@ -37,6 +37,7 @@ final class IdeasPage {
     // 多選模式：長按任一則靈感進入（跟筆記頁一樣）
     private final java.util.Set<String> selected = new java.util.LinkedHashSet<>();
     private boolean selecting;
+    private DragSelect dragSelect;
     private LinearLayout searchBox, selectBar;
     private TextView selectCount, selectAllBtn;
     private TextView tabAll, tabFav;
@@ -137,9 +138,16 @@ final class IdeasPage {
                 selected.clear();
             }
             toggle(((Idea) row).id);
+            if (selecting) dragSelect.start(pos);
             return true;
         });
         frame.addView(list);
+        dragSelect = new DragSelect(list, new DragSelect.Host() {
+            @Override public String idAt(int position) { return position >= 0 && position < rows.size() && rows.get(position) instanceof Idea ? ((Idea) rows.get(position)).id : null; }
+            @Override public java.util.Set<String> selection() { return selected; }
+            @Override public void onDragChanged() { updateSelectionUi(); }
+            @Override public void onDragEnd() { if (selected.isEmpty()) exitSelection(); }
+        });
         empty = Ui.text(a, "", 15, R.color.text_secondary, false);
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(Ui.dp(a, 32), 0, Ui.dp(a, 32), Ui.dp(a, 80));
