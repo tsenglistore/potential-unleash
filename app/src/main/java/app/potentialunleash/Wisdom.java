@@ -13,6 +13,7 @@ final class Wisdom {
     String text = "";
     long created;      // 從靈感整理過來時，沿用當初記下的時間
     long updated;
+    long order;        // 手動排序（0 = 還沒排過）
 
     static Wisdom create(String folder, String text) {
         Wisdom w = new Wisdom();
@@ -39,6 +40,7 @@ final class Wisdom {
         o.put("text", text);
         o.put("created", created);
         o.put("updated", updated);
+        o.put("order", order);
         return o;
     }
 
@@ -49,6 +51,7 @@ final class Wisdom {
         w.text = o.optString("text", "");
         w.created = o.optLong("created", System.currentTimeMillis());
         w.updated = o.optLong("updated", w.created);
+        w.order = o.optLong("order", 0);
         return w;
     }
 }

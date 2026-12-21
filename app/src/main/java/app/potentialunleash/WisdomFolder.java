@@ -12,6 +12,7 @@ final class WisdomFolder {
     String name = "";
     long created;
     long updated;
+    long order;        // 手動排序（0 = 還沒排過）
 
     static WisdomFolder create(String name) {
         WisdomFolder f = new WisdomFolder();
@@ -36,6 +37,7 @@ final class WisdomFolder {
         o.put("name", name);
         o.put("created", created);
         o.put("updated", updated);
+        o.put("order", order);
         return o;
     }
 
@@ -45,6 +47,7 @@ final class WisdomFolder {
         f.name = o.optString("name", "");
         f.created = o.optLong("created", System.currentTimeMillis());
         f.updated = o.optLong("updated", f.created);
+        f.order = o.optLong("order", 0);
         return f;
     }
 }

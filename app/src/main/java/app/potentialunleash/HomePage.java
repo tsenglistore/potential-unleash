@@ -9,7 +9,7 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** 首頁「精華」：我是誰（預設只顯示前 3 行）、心法資料夾、核心原則。 */
+/** 首頁「精華」：我是誰（預設只顯示前 3 行）、心法資料夾、核心原則（後兩者可按住 ≡ 拖動排序）。 */
 final class HomePage {
 
     final ScrollView view;
@@ -115,19 +115,25 @@ final class HomePage {
             card.addView(hint, lp);
             return card;
         }
-        for (int i = 0; i < folders.size(); i++) {
-            WisdomFolder f = folders.get(i);
+        // 資料夾列放在自己的容器裡，按住右邊 ≡ 可以拖動排序
+        LinearLayout rows = new LinearLayout(a);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        for (WisdomFolder f : folders) {
             LinearLayout row = new LinearLayout(a);
+            row.setTag(f.id);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 12));
+            row.setPadding(0, Ui.dp(a, 2), 0, Ui.dp(a, 2));
             row.setBackground(Ui.selectable(a));
             row.addView(Ui.text(a, "📁  " + f.name, 15, R.color.text_primary, true), Ui.weight1());
-            row.addView(Ui.text(a, NoteStore.wisdomsOf(a, f.id).size() + " 則  ›", 13, R.color.text_secondary, false));
+            row.addView(Ui.text(a, NoteStore.wisdomsOf(a, f.id).size() + " 則", 13, R.color.text_secondary, false));
+            row.addView(Reorder.handle(rows, row, view, ids -> NoteStore.setWisdomFolderOrder(a, ids)));
             row.setOnClickListener(v -> WisdomActivity.open(a, f.id));
-            if (i > 0) card.addView(Ui.divider(a));
-            card.addView(row, Ui.matchWrap());
+            rows.addView(row, Ui.matchWrap());
         }
+        LinearLayout.LayoutParams rl = Ui.matchWrap();
+        rl.topMargin = Ui.dp(a, 4);
+        card.addView(rows, rl);
         return card;
     }
 
@@ -146,12 +152,15 @@ final class HomePage {
             card.addView(hint, lp);
             return card;
         }
+        LinearLayout rows = new LinearLayout(a);
+        rows.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < list.size(); i++) {
             Note n = list.get(i);
             LinearLayout row = new LinearLayout(a);
+            row.setTag(n.id);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.TOP);
-            row.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, 10));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
             row.setBackground(Ui.selectable(a));
 
             TextView num = Ui.text(a, String.valueOf(i + 1), 14, R.color.gold, true);
@@ -172,11 +181,14 @@ final class HomePage {
                 texts.addView(d);
             }
             row.addView(texts, Ui.weight1());
+            row.addView(Reorder.handle(rows, row, view, ids -> NoteStore.setPrincipleOrder(a, ids)));
 
             row.setOnClickListener(v -> NoteActivity.open(a, n.id));
-            if (i > 0) card.addView(Ui.divider(a));
-            card.addView(row, Ui.matchWrap());
+            rows.addView(row, Ui.matchWrap());
         }
+        LinearLayout.LayoutParams rl = Ui.matchWrap();
+        rl.topMargin = Ui.dp(a, 4);
+        card.addView(rows, rl);
         return card;
     }
 

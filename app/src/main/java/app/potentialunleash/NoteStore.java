@@ -53,6 +53,9 @@ final class NoteStore {
     private static List<Wisdom> wisdoms;
     private static boolean reframeHideAll;          // 一鍵隱藏所有負面想法
     private static long reframeSettingsUpdated;
+    /** 核心原則的手動順序（整份以修改時間較新的為準） */
+    private static final List<String> principleOrder = new ArrayList<>();
+    private static long principleOrderUpdated;
     private static final List<RecoveryStep> recovery = new ArrayList<>();
     /** 寫過的所有活動（包含已從流程刪掉的），新增步驟時可以直接挑 */
     private static final List<RecoveryStep> recoveryHistory = new ArrayList<>();
@@ -177,6 +180,11 @@ final class NoteStore {
                 if (j != null) reframes.add(Reframe.fromJson(j));
             }
         }
+        principleOrder.clear();
+        JSONObject po = o.optJSONObject("principleOrder");
+        principleOrderUpdated = po == null ? 0 : po.optLong("updated", 0);
+        JSONArray poi = po == null ? null : po.optJSONArray("ids");
+        if (poi != null) for (int i = 0; i < poi.length(); i++) principleOrder.add(poi.optString(i));
         JSONObject rs = o.optJSONObject("reframeSettings");
         reframeHideAll = rs != null && rs.optBoolean("hideAll", false);
         reframeSettingsUpdated = rs == null ? 0 : rs.optLong("updated", 0);
@@ -251,7 +259,18 @@ final class NoteStore {
     static List<Note> principles(Context ctx) {
         List<Note> out = new ArrayList<>();
         for (Note n : all(ctx)) if (n.principle) out.add(n);
-        Collections.sort(out, (a, b) -> Long.compare(a.principleAt, b.principleAt));
+        List<String> order;
+        synchronized (lock) {
+            order = new ArrayList<>(principleOrder);
+        }
+        // 手動排過的照手動順序；還沒排過的（新升級的）照升級時間接在後面
+        Collections.sort(out, (a, b) -> {
+            int ia = order.indexOf(a.id), ib = order.indexOf(b.id);
+            if (ia >= 0 && ib >= 0) return Integer.compare(ia, ib);
+            if (ia >= 0) return -1;
+            if (ib >= 0) return 1;
+            return Long.compare(a.principleAt, b.principleAt);
+        });
         return out;
     }
 
@@ -579,10 +598,15 @@ final class NoteStore {
             ensureLoaded(ctx);
             List<WisdomFolder> out = new ArrayList<>();
             for (WisdomFolder f : wisdomFolders) out.add(f.copy());
-            Collections.sort(out, (a, b) -> Long.compare(a.created, b.created));
+            // 手動排過的在前（照順序），新建的資料夾接在最後
+            Collections.sort(out, (a, b) -> Long.compare(a.order != 0 ? a.order : a.created + ORDER_BASE,
+                    b.order != 0 ? b.order : b.created + ORDER_BASE));
             return out;
         }
     }
+
+    /** 未排序項目的排序值偏移（比任何手動順序都大） */
+    private static final long ORDER_BASE = 1L << 40;
 
     static WisdomFolder wisdomFolder(Context ctx, String id) {
         synchronized (lock) {
@@ -639,7 +663,12 @@ final class NoteStore {
             ensureLoaded(ctx);
             List<Wisdom> out = new ArrayList<>();
             for (Wisdom w : wisdoms) if (folderId.equals(w.folder)) out.add(w.copy());
-            Collections.sort(out, (a, b) -> Long.compare(b.created, a.created));
+            // 新存進來、還沒排過的在最上面（最新的在前），排過的照手動順序接在後面
+            Collections.sort(out, (a, b) -> {
+                if ((a.order == 0) != (b.order == 0)) return a.order == 0 ? -1 : 1;
+                if (a.order == 0) return Long.compare(b.created, a.created);
+                return Long.compare(a.order, b.order);
+            });
             return out;
         }
     }
@@ -671,6 +700,52 @@ final class NoteStore {
                 if (it.next().id.equals(id)) it.remove();
             }
             deleted.put(id, System.currentTimeMillis());
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 手動調整心法資料夾順序 */
+    static void setWisdomFolderOrder(Context ctx, List<String> ids) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (WisdomFolder f : wisdomFolders) {
+                int i = ids.indexOf(f.id);
+                if (i >= 0 && f.order != i + 1) {
+                    f.order = i + 1;
+                    f.updated = now;
+                }
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 手動調整某個資料夾裡心法的順序 */
+    static void setWisdomOrder(Context ctx, List<String> ids) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Wisdom w : wisdoms) {
+                int i = ids.indexOf(w.id);
+                if (i >= 0 && w.order != i + 1) {
+                    w.order = i + 1;
+                    w.updated = now;
+                }
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 手動調整核心原則順序 */
+    static void setPrincipleOrder(Context ctx, List<String> ids) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            principleOrder.clear();
+            principleOrder.addAll(ids);
+            principleOrderUpdated = System.currentTimeMillis();
             persist(ctx);
         }
         changed(ctx);
@@ -1142,6 +1217,14 @@ final class NoteStore {
                 }
             }
             reframes = new ArrayList<>(rfById.values());
+            JSONObject rpo = o.optJSONObject("principleOrder");
+            if (rpo != null && rpo.optLong("updated", 0) > principleOrderUpdated) {
+                principleOrder.clear();
+                JSONArray ids = rpo.optJSONArray("ids");
+                if (ids != null) for (int i = 0; i < ids.length(); i++) principleOrder.add(ids.optString(i));
+                principleOrderUpdated = rpo.optLong("updated", 0);
+                changed = true;
+            }
             JSONObject rrs = o.optJSONObject("reframeSettings");
             if (rrs != null && rrs.optLong("updated", 0) > reframeSettingsUpdated) {
                 reframeHideAll = rrs.optBoolean("hideAll", false);
@@ -1261,6 +1344,10 @@ final class NoteStore {
         rs.put("hideAll", reframeHideAll);
         rs.put("updated", reframeSettingsUpdated);
         o.put("reframeSettings", rs);
+        JSONObject po = new JSONObject();
+        po.put("ids", new JSONArray(principleOrder));
+        po.put("updated", principleOrderUpdated);
+        o.put("principleOrder", po);
         JSONObject w = new JSONObject();
         w.put("text", whoami);
         w.put("updated", whoamiUpdated);

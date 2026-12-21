@@ -30,6 +30,7 @@ public class WisdomActivity extends Activity {
     private String folderId;
     private Ui.TopBar bar;
     private LinearLayout list;
+    private ScrollView scroll;
     private final Runnable onDataChanged = this::refresh;
     private static final SimpleDateFormat DATE = new SimpleDateFormat("yyyy/M/d", Locale.TAIWAN);
 
@@ -105,7 +106,7 @@ public class WisdomActivity extends Activity {
         root.addView(bar.view);
         root.addView(Ui.divider(this));
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.color(this, R.color.bg));
         scroll.setFillViewport(true);
         list = new LinearLayout(this);
@@ -154,14 +155,22 @@ public class WisdomActivity extends Activity {
 
     private View row(Wisdom w) {
         LinearLayout c = Ui.card(this);
+        c.setTag(w.id);
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14));
         c.setForeground(Ui.selectable(this));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
         TextView t = Ui.text(this, w.text, 16, R.color.text_primary, false);
         t.setLineSpacing(0, 1.3f);
-        c.addView(t, Ui.matchWrap());
+        texts.addView(t, Ui.matchWrap());
         TextView d = Ui.text(this, DATE.format(new Date(w.created)), 12, R.color.text_secondary, false);
         LinearLayout.LayoutParams dl = Ui.matchWrap();
         dl.topMargin = Ui.dp(this, 6);
-        c.addView(d, dl);
+        texts.addView(d, dl);
+        c.addView(texts, Ui.weight1());
+        c.addView(Reorder.handle(list, c, scroll, ids -> NoteStore.setWisdomOrder(this, ids)));
         c.setOnClickListener(v -> edit(w));
         c.setOnLongClickListener(v -> {
             new AlertDialog.Builder(this)
