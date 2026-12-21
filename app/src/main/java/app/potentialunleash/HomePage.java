@@ -54,8 +54,10 @@ final class HomePage {
             body.setLineSpacing(0, 1.25f);
         }
         body.setBackground(Ui.selectable(a));
-        body.setOnClickListener(v -> a.startActivity(
-                new Intent(a, EditorActivity.class).putExtra(EditorActivity.EXTRA_WHOAMI, true)));
+        // 點一下：有內容就打開全螢幕閱讀頁，還沒寫就直接編輯
+        body.setOnClickListener(v -> a.startActivity(text.isEmpty()
+                ? new Intent(a, EditorActivity.class).putExtra(EditorActivity.EXTRA_WHOAMI, true)
+                : new Intent(a, WhoamiActivity.class)));
         LinearLayout.LayoutParams lp = Ui.matchWrap();
         lp.topMargin = Ui.dp(a, 8);
         card.addView(body, lp);
