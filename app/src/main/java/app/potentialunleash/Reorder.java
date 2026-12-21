@@ -38,18 +38,24 @@ final class Reorder {
         return h;
     }
 
+    /**
+     * 拖動期間不改動畫面結構（避免閃爍）：被拖的那列跟著手指移動，
+     * 其他列用位移讓出空位；放開後才一次把順序排好。
+     * 交換有「緩衝區」：要拖過鄰居中線再多一段距離才會換，往回也一樣，不會一直跳來跳去。
+     */
     private static final class Drag {
         final LinearLayout container;
         final View row;
         final ScrollView scroll;
         final Dropped cb;
-        float startY;
+        float startY, lastRawY;
         int startScroll;
-        float lastRawY;
-        boolean dragging;
-        int pendingTop = Integer.MIN_VALUE;   // 交換後等版面重排完成才再判斷
+        boolean dragging, movedEnough;
         Drawable oldBg;
         float oldElevation;
+        final List<View> rows = new ArrayList<>();
+        boolean[] shifted;
+        int self;
         final Runnable autoScroll = new Runnable() {
             @Override
             public void run() {
@@ -79,6 +85,7 @@ final class Reorder {
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         lastRawY = ev.getRawY();
+                        if (Math.abs(lastRawY - startY) > Ui.dp(row.getContext(), 12)) movedEnough = true;
                         follow();
                         return true;
                     case MotionEvent.ACTION_UP:
@@ -91,106 +98,107 @@ final class Reorder {
         }
 
         void begin(float rawY) {
+            if (dragging) return;
             dragging = true;
+            movedEnough = false;
             startY = rawY;
             lastRawY = rawY;
             startScroll = scroll == null ? 0 : scroll.getScrollY();
+            rows.clear();
+            for (int i = 0; i < container.getChildCount(); i++) {
+                View v = container.getChildAt(i);
+                v.animate().cancel();
+                v.setTranslationY(0);
+                rows.add(v);
+            }
+            self = rows.indexOf(row);
+            shifted = new boolean[rows.size()];
             ViewGroup p = (ViewGroup) row.getParent();
             if (p != null) p.requestDisallowInterceptTouchEvent(true);
             if (scroll != null) scroll.requestDisallowInterceptTouchEvent(true);
             oldBg = row.getBackground();
             oldElevation = row.getElevation();
-            if (!(row instanceof LinearLayout && oldBg != null && row.getElevation() > 0)) {
+            if (oldElevation <= 0) {
                 row.setBackground(Ui.round(Ui.color(row.getContext(), R.color.surface), Ui.dp(row.getContext(), 8)));
             }
-            row.setElevation(Ui.dp(row.getContext(), 8));
-            row.setScaleX(1.02f);
-            row.setScaleY(1.02f);
+            row.setElevation(Ui.dp(row.getContext(), 6));
             row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             if (scroll != null) scroll.postOnAnimation(autoScroll);
         }
 
         void follow() {
+            if (!dragging || self < 0) return;
             int scrolled = scroll == null ? 0 : scroll.getScrollY() - startScroll;
             float dy = lastRawY - startY + scrolled;
+            // 不能拖出清單範圍
+            float minDy = rows.get(0).getTop() - row.getTop();
+            float maxDy = rows.get(rows.size() - 1).getBottom() - row.getBottom();
+            dy = Math.max(minDy, Math.min(maxDy, dy));
             row.setTranslationY(dy);
-            if (pendingTop != Integer.MIN_VALUE) {
-                if (row.getTop() != pendingTop) return;
-                pendingTop = Integer.MIN_VALUE;
-            }
-            int idx = container.indexOfChild(row);
             float center = row.getTop() + dy + row.getHeight() / 2f;
-            // 往下：超過下一列的中線就交換
-            View next = next(idx);
-            if (next != null && center > next.getTop() + next.getHeight() / 2f) {
-                int shift = span(next);
-                pendingTop = row.getTop() + shift;
-                container.removeView(next);
-                container.addView(next, idx);
-                startY += shift;
-                row.setTranslationY(row.getTranslationY() - shift);
-                next.setTranslationY(span(row));
-                next.animate().translationY(0).setDuration(150).start();
-                return;
-            }
-            View prev = prev(idx);
-            if (prev != null && center < prev.getTop() + prev.getHeight() / 2f) {
-                int shift = span(prev);
-                pendingTop = row.getTop() - shift;
-                container.removeView(prev);
-                container.addView(prev, idx);       // 原本 row 的位置（移除 prev 後 row 往前一格）
-                startY -= shift;
-                row.setTranslationY(row.getTranslationY() + shift);
-                prev.setTranslationY(-span(row));
-                prev.animate().translationY(0).setDuration(150).start();
+            int gap = span(row);
+            for (int j = 0; j < rows.size(); j++) {
+                if (j == self) continue;
+                View v = rows.get(j);
+                float c = v.getTop() + v.getHeight() / 2f;
+                float margin = v.getHeight() * 0.3f;          // 緩衝區
+                boolean was = shifted[j];
+                boolean now;
+                if (j > self) now = was ? center > c - margin : center > c + margin;   // 下面的列往上讓位
+                else now = was ? center < c + margin : center < c - margin;            // 上面的列往下讓位
+                if (now != was) {
+                    shifted[j] = now;
+                    v.animate().translationY(now ? (j > self ? -gap : gap) : 0).setDuration(180).start();
+                    row.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                }
             }
         }
 
         void end() {
             if (!dragging) return;
             dragging = false;
-            pendingTop = Integer.MIN_VALUE;
             if (scroll != null) scroll.removeCallbacks(autoScroll);
-            row.animate().translationY(0).scaleX(1f).scaleY(1f).setDuration(150)
-                    .withEndAction(() -> {
-                        row.setElevation(oldElevation);
-                        row.setBackground(oldBg);
-                    }).start();
-            List<String> ids = new ArrayList<>();
-            for (int i = 0; i < container.getChildCount(); i++) {
-                Object t = container.getChildAt(i).getTag();
-                if (t instanceof String) ids.add((String) t);
+            if (self < 0) return;
+            // 最後位置 = 原位置 + 往上讓位的列數 − 往下讓位的列數
+            int target = self;
+            float slot = 0;
+            for (int j = 0; j < rows.size(); j++) {
+                if (!shifted[j]) continue;
+                if (j > self) { target++; slot += span(rows.get(j)); }
+                else { target--; slot -= span(rows.get(j)); }
             }
-            cb.onDropped(ids);
+            final int finalTarget = target;
+            row.animate().translationY(slot).setDuration(150).withEndAction(() -> {
+                // 一次排好：清掉位移、調整順序（同一個畫面更新內完成，不會閃）
+                for (View v : rows) {
+                    v.animate().cancel();
+                    v.setTranslationY(0);
+                }
+                row.setElevation(oldElevation);
+                row.setBackground(oldBg);
+                if (finalTarget != self) {
+                    container.removeView(row);
+                    container.addView(row, finalTarget);
+                    List<String> ids = new ArrayList<>();
+                    for (int i = 0; i < container.getChildCount(); i++) {
+                        Object t = container.getChildAt(i).getTag();
+                        if (t instanceof String) ids.add((String) t);
+                    }
+                    cb.onDropped(ids);
+                }
+            }).start();
         }
 
-        /** 手指靠近捲動區上下緣時的捲動速度 */
+        /** 手指靠近捲動區上下緣時的捲動速度（先拖動一小段才會開始） */
         int edgeSpeed() {
+            if (!movedEnough) return 0;
             int[] loc = new int[2];
             scroll.getLocationOnScreen(loc);
             int top = loc[1], bottom = loc[1] + scroll.getHeight();
-            int edge = Ui.dp(scroll.getContext(), 72);
-            if (lastRawY < top + edge) return -Math.max(6, (int) ((top + edge - lastRawY) / 4));
-            if (lastRawY > bottom - edge) return Math.max(6, (int) ((lastRawY - (bottom - edge)) / 4));
+            int edge = Ui.dp(scroll.getContext(), 48);
+            if (lastRawY < top + edge) return -Math.max(3, (int) ((top + edge - lastRawY) / 6));
+            if (lastRawY > bottom - edge) return Math.max(3, (int) ((lastRawY - (bottom - edge)) / 6));
             return 0;
-        }
-
-        View next(int idx) {
-            for (int i = idx + 1; i < container.getChildCount(); i++) {
-                View v = container.getChildAt(i);
-                if (v.getTag() instanceof String) return v;
-                return null;
-            }
-            return null;
-        }
-
-        View prev(int idx) {
-            for (int i = idx - 1; i >= 0; i--) {
-                View v = container.getChildAt(i);
-                if (v.getTag() instanceof String) return v;
-                return null;
-            }
-            return null;
         }
 
         static int span(View v) {
