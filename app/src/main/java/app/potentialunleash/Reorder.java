@@ -118,10 +118,9 @@ final class Reorder {
             if (scroll != null) scroll.requestDisallowInterceptTouchEvent(true);
             oldBg = row.getBackground();
             oldElevation = row.getElevation();
-            if (oldElevation <= 0) {
-                row.setBackground(Ui.round(Ui.color(row.getContext(), R.color.surface), Ui.dp(row.getContext(), 8)));
-            }
-            row.setElevation(Ui.dp(row.getContext(), 6));
+            // 拖動中的那列：淡紫底色標示（不換陰影，避免閃爍）
+            row.setBackground(Ui.round(Ui.color(row.getContext(), R.color.accent_soft), Ui.dp(row.getContext(), oldElevation > 0 ? 16 : 8)));
+            row.setTranslationZ(Ui.dp(row.getContext(), 2));
             row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             if (scroll != null) scroll.postOnAnimation(autoScroll);
         }
@@ -131,8 +130,9 @@ final class Reorder {
             int scrolled = scroll == null ? 0 : scroll.getScrollY() - startScroll;
             float dy = lastRawY - startY + scrolled;
             // 不能拖出清單範圍
-            float minDy = rows.get(0).getTop() - row.getTop();
-            float maxDy = rows.get(rows.size() - 1).getBottom() - row.getBottom();
+            float extra = row.getHeight() * 0.6f;   // 可以稍微拖出頭，最上面、最下面的位置才換得到
+            float minDy = rows.get(0).getTop() - row.getTop() - extra;
+            float maxDy = rows.get(rows.size() - 1).getBottom() - row.getBottom() + extra;
             dy = Math.max(minDy, Math.min(maxDy, dy));
             row.setTranslationY(dy);
             float center = row.getTop() + dy + row.getHeight() / 2f;
@@ -141,7 +141,7 @@ final class Reorder {
                 if (j == self) continue;
                 View v = rows.get(j);
                 float c = v.getTop() + v.getHeight() / 2f;
-                float margin = v.getHeight() * 0.3f;          // 緩衝區
+                float margin = v.getHeight() * 0.15f;         // 緩衝區
                 boolean was = shifted[j];
                 boolean now;
                 if (j > self) now = was ? center > c - margin : center > c + margin;   // 下面的列往上讓位
@@ -158,7 +158,11 @@ final class Reorder {
             if (!dragging) return;
             dragging = false;
             if (scroll != null) scroll.removeCallbacks(autoScroll);
-            if (self < 0) return;
+            if (self < 0) {
+                row.setTranslationZ(0);
+                row.setBackground(oldBg);
+                return;
+            }
             // 最後位置 = 原位置 + 往上讓位的列數 − 往下讓位的列數
             int target = self;
             float slot = 0;
@@ -174,7 +178,7 @@ final class Reorder {
                     v.animate().cancel();
                     v.setTranslationY(0);
                 }
-                row.setElevation(oldElevation);
+                row.setTranslationZ(0);
                 row.setBackground(oldBg);
                 if (finalTarget != self) {
                     container.removeView(row);
@@ -195,9 +199,13 @@ final class Reorder {
             int[] loc = new int[2];
             scroll.getLocationOnScreen(loc);
             int top = loc[1], bottom = loc[1] + scroll.getHeight();
-            int edge = Ui.dp(scroll.getContext(), 48);
-            if (lastRawY < top + edge) return -Math.max(3, (int) ((top + edge - lastRawY) / 6));
-            if (lastRawY > bottom - edge) return Math.max(3, (int) ((lastRawY - (bottom - edge)) / 6));
+            // 清單整個都在畫面裡就不需要捲動
+            int[] cl = new int[2];
+            container.getLocationOnScreen(cl);
+            boolean needUp = cl[1] < top, needDown = cl[1] + container.getHeight() > bottom;
+            int edge = Ui.dp(scroll.getContext(), 32);
+            if (needUp && lastRawY < top + edge) return -Math.max(2, (int) ((top + edge - lastRawY) / 8));
+            if (needDown && lastRawY > bottom - edge) return Math.max(2, (int) ((lastRawY - (bottom - edge)) / 8));
             return 0;
         }
 

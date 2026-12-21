@@ -17,6 +17,8 @@ final class HomePage {
     private final LinearLayout column;
     private static final int WHOAMI_LINES = 3;
     private boolean whoamiExpanded;
+    /** 上次量到「我是誰」超過 3 行（重新整理時先沿用，畫面才不會跳） */
+    private boolean whoamiLong;
 
     HomePage(MainActivity a) {
         this.a = a;
@@ -63,17 +65,27 @@ final class HomePage {
             TextView toggle = Ui.text(a, "", 14, R.color.accent, true);
             toggle.setPadding(0, Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 4));
             toggle.setBackground(Ui.selectable(a));
-            toggle.setVisibility(View.GONE);
+            toggle.setVisibility(whoamiLong ? View.VISIBLE : View.GONE);
             toggle.setOnClickListener(v -> {
                 whoamiExpanded = !whoamiExpanded;
                 applyWhoamiCollapse(body, toggle);
             });
             card.addView(toggle, Ui.wrap());
-            // 排版完成後只判斷一次「有沒有超過 3 行」，之後展開／收合都不再重算
-            // （重算時畫面還沒重新排版，會拿到收合後的 3 行，按鈕就被誤藏起來）
+            // 先直接套用收合狀態（避免重新整理時先顯示全文再縮起來，造成畫面跳動）
+            if (whoamiLong || !whoamiExpanded) applyWhoamiCollapse(body, toggle);
+            // 排版完成後用完整文字算一次總行數，決定要不要顯示「展開／收合」
             body.post(() -> {
-                if (body.getLineCount() <= WHOAMI_LINES) {
+                int w = body.getWidth() - body.getPaddingLeft() - body.getPaddingRight();
+                if (w <= 0) return;
+                android.text.StaticLayout full = android.text.StaticLayout.Builder
+                        .obtain(text, 0, text.length(), body.getPaint(), w)
+                        .setLineSpacing(body.getLineSpacingExtra(), body.getLineSpacingMultiplier())
+                        .build();
+                whoamiLong = full.getLineCount() > WHOAMI_LINES;
+                if (!whoamiLong) {
                     toggle.setVisibility(View.GONE);
+                    body.setMaxLines(Integer.MAX_VALUE);
+                    body.setEllipsize(null);
                     return;
                 }
                 toggle.setVisibility(View.VISIBLE);
