@@ -14,6 +14,7 @@ final class Todo {
     boolean done;
     long created;
     long updated;
+    long order;        // 手動排序（0 = 還沒排過）
 
     static Todo create(String project, String text) {
         Todo t = new Todo();
@@ -41,6 +42,7 @@ final class Todo {
         o.put("done", done);
         o.put("created", created);
         o.put("updated", updated);
+        o.put("order", order);
         return o;
     }
 
@@ -52,6 +54,7 @@ final class Todo {
         t.done = o.optBoolean("done", false);
         t.created = o.optLong("created", System.currentTimeMillis());
         t.updated = o.optLong("updated", t.created);
+        t.order = o.optLong("order", 0);
         return t;
     }
 }

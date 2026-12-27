@@ -534,9 +534,11 @@ final class NoteStore {
             ensureLoaded(ctx);
             List<Todo> out = new ArrayList<>();
             for (Todo t : todos) if (projectId.equals(t.project)) out.add(t.copy());
+            // 未完成在前；同一組裡手動排過的照順序，新加的接在後面
             Collections.sort(out, (a, b) -> {
                 if (a.done != b.done) return a.done ? 1 : -1;
-                return Long.compare(a.created, b.created);
+                return Long.compare(a.order != 0 ? a.order : a.created + ORDER_BASE,
+                        b.order != 0 ? b.order : b.created + ORDER_BASE);
             });
             return out;
         }
@@ -700,6 +702,23 @@ final class NoteStore {
                 if (it.next().id.equals(id)) it.remove();
             }
             deleted.put(id, System.currentTimeMillis());
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 手動調整某個專案的待辦順序 */
+    static void setTodoOrder(Context ctx, List<String> ids) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Todo t : todos) {
+                int i = ids.indexOf(t.id);
+                if (i >= 0 && t.order != i + 1) {
+                    t.order = i + 1;
+                    t.updated = now;
+                }
+            }
             persist(ctx);
         }
         changed(ctx);

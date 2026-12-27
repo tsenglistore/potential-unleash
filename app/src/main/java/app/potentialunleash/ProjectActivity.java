@@ -32,6 +32,7 @@ public class ProjectActivity extends Activity {
     private Ui.TopBar bar;
     private ImageView archiveBtn;
     private LinearLayout content;
+    private ScrollView scroll;
     private EditText newTodo;
     private final Runnable onDataChanged = this::refresh;
 
@@ -57,7 +58,7 @@ public class ProjectActivity extends Activity {
         root.addView(bar.view);
         root.addView(Ui.divider(this));
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.color(this, R.color.bg));
         scroll.setFillViewport(true);
         LinearLayout wrap = new LinearLayout(this);
@@ -156,7 +157,11 @@ public class ProjectActivity extends Activity {
         content.addView(ProjectPicker.sectionTitle(this, "✅ 待辦"));
         LinearLayout todoCard = Ui.card(this);
         todoCard.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
-        for (Todo t : todos) todoCard.addView(todoRow(t));
+        // 待辦列放在自己的容器裡，按住右邊 ≡ 可以拖動排序
+        LinearLayout todoRows = new LinearLayout(this);
+        todoRows.setOrientation(LinearLayout.VERTICAL);
+        for (Todo t : todos) todoRows.addView(todoRow(t, todoRows), Ui.matchWrap());
+        todoCard.addView(todoRows, Ui.matchWrap());
         LinearLayout addRow = new LinearLayout(this);
         addRow.setOrientation(LinearLayout.HORIZONTAL);
         addRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -184,8 +189,9 @@ public class ProjectActivity extends Activity {
 
     // ------------------------------------------------------------------ 待辦
 
-    private View todoRow(Todo t) {
+    private View todoRow(Todo t, LinearLayout container) {
         LinearLayout row = new LinearLayout(this);
+        row.setTag(t.id);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         ImageView box = Ui.iconButton(this, t.done ? R.drawable.ic_box_checked : R.drawable.ic_box,
@@ -198,6 +204,7 @@ public class ProjectActivity extends Activity {
         if (t.done) text.setPaintFlags(text.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         text.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         row.addView(text, Ui.weight1());
+        row.addView(Reorder.handle(container, row, scroll, ids -> NoteStore.setTodoOrder(this, ids)));
         row.setBackground(Ui.selectable(this));
         row.setOnClickListener(v -> ProjectPicker.prompt(this, "編輯待辦", t.text, "待辦內容", s -> {
             t.text = s;
