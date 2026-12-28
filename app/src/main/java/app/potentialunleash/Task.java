@@ -14,6 +14,7 @@ final class Task {
     String text = "";
     boolean done;
     long due;          // 截止日（當天 00:00 的時間），0 = 沒設
+    boolean autoMoved; // 已經處理過「到期前自動移到重要且緊急」（之後手動搬回就不再自動移）
     long created;
     long updated;
 
@@ -42,6 +43,7 @@ final class Task {
         o.put("text", text);
         o.put("done", done);
         o.put("due", due);
+        o.put("autoMoved", autoMoved);
         o.put("created", created);
         o.put("updated", updated);
         return o;
@@ -54,6 +56,7 @@ final class Task {
         t.text = o.optString("text", "");
         t.done = o.optBoolean("done", false);
         t.due = o.optLong("due", 0);
+        t.autoMoved = o.optBoolean("autoMoved", false);
         t.created = o.optLong("created", System.currentTimeMillis());
         t.updated = o.optLong("updated", t.created);
         return t;

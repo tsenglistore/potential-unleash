@@ -45,7 +45,7 @@ final class QuadrantsPanel {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(Ui.dp(a, 4), 0, 0, Ui.dp(a, 6));
-        TextView hint = Ui.text(a, "點任務編輯，長按搬到別格", 12, R.color.text_secondary, false);
+        TextView hint = Ui.text(a, "點任務編輯，長按搬到別格；重要不緊急的任務到期前 14 天會自動移到重要且緊急", 12, R.color.text_secondary, false);
         top.addView(hint, Ui.weight1());
         clearDone = Ui.text(a, "", 13, R.color.accent, true);
         clearDone.setPadding(Ui.dp(a, 8), Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6));
@@ -111,6 +111,7 @@ final class QuadrantsPanel {
     }
 
     void refresh() {
+        NoteStore.promoteDueTasks(a, todayStart());
         List<Task> all = NoteStore.tasks(a);
         int doneCount = 0;
         int[] open = new int[4];
@@ -309,6 +310,8 @@ final class QuadrantsPanel {
             View checked = group.findViewById(group.getCheckedRadioButtonId());
             if (checked != null) t.quadrant = (int) checked.getTag();
             t.due = due[0];
+            // 自己編輯時就已經在 14 天內：照你放的格子，不再自動移；日期改到 14 天外：之後到期前會再自動移
+            t.autoMoved = t.due > 0 && t.due - todayStart() <= NoteStore.PROMOTE_DAYS * 86_400_000L;
             NoteStore.saveTask(a, t);
             dialog.dismiss();
             refresh();

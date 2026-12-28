@@ -417,6 +417,29 @@ final class NoteStore {
         changed(ctx);
     }
 
+    /** 重要不緊急的任務，到期前幾天自動移到重要且緊急 */
+    static final int PROMOTE_DAYS = 14;
+
+    /** 到期日在 PROMOTE_DAYS 天內、還沒處理過的「重要不緊急」任務 → 移到「重要且緊急」（每個任務只移一次） */
+    static void promoteDueTasks(Context ctx, long todayStart) {
+        boolean moved = false;
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Task t : tasks) {
+                if (t.done || t.quadrant != 1 || t.due <= 0 || t.autoMoved) continue;
+                if (t.due - todayStart <= PROMOTE_DAYS * 86_400_000L) {
+                    t.quadrant = 0;
+                    t.autoMoved = true;
+                    t.updated = now;
+                    moved = true;
+                }
+            }
+            if (moved) persist(ctx);
+        }
+        if (moved) changed(ctx);
+    }
+
     static void deleteTasks(Context ctx, List<String> ids) {
         synchronized (lock) {
             ensureLoaded(ctx);
