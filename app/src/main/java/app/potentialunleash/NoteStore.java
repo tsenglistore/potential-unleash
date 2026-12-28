@@ -93,6 +93,7 @@ final class NoteStore {
         }
         boolean seeded = seedProjects();
         if (seedWisdomFolder()) seeded = true;
+        if (migrateProjectIdeas()) seeded = true;
         if (seeded) persist(ctx);
     }
 
@@ -597,6 +598,46 @@ final class NoteStore {
             persist(ctx);
         }
         changed(ctx);
+    }
+
+    /** 靈感移到專案 = 直接變成那個專案的待辦（靈感本身刪除，保留當初記下的時間當排序） */
+    static void ideasToTodos(Context ctx, java.util.Collection<String> ideaIds, String projectId) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            long now = System.currentTimeMillis();
+            for (Iterator<Idea> it = ideas.iterator(); it.hasNext(); ) {
+                Idea i = it.next();
+                if (!ideaIds.contains(i.id)) continue;
+                Todo t = Todo.create(projectId, i.text.trim());
+                todos.add(t);
+                it.remove();
+                deleted.put(i.id, now);
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
+    /** 舊版歸入專案的靈感（專案頁已經沒有靈感區）→ 轉成該專案的待辦，內容不會不見 */
+    private static boolean migrateProjectIdeas() {
+        boolean changedAny = false;
+        long now = System.currentTimeMillis();
+        for (Iterator<Idea> it = ideas.iterator(); it.hasNext(); ) {
+            Idea i = it.next();
+            if (i.project == null || i.project.isEmpty()) continue;
+            boolean projectExists = false;
+            for (Project p : projects) if (p.id.equals(i.project)) projectExists = true;
+            if (!projectExists) {          // 專案已經不在：回到靈感頁
+                i.project = "";
+                i.updated = now;
+            } else {
+                todos.add(Todo.create(i.project, i.text.trim()));
+                it.remove();
+                deleted.put(i.id, now);
+            }
+            changedAny = true;
+        }
+        return changedAny;
     }
 
     /** 靈感一鍵轉成待辦：新增待辦、刪掉原本的靈感（同一次存檔） */

@@ -34,7 +34,7 @@ final class ProjectsPage {
         List<Project> active = NoteStore.projects(a, false);
         List<Project> archived = NoteStore.projects(a, true);
         if (active.isEmpty()) {
-            TextView e = Ui.text(a, "還沒有專案。\n\n按右下角的＋建立一個，\n再到「靈感」把相關的想法歸進來。",
+            TextView e = Ui.text(a, "還沒有專案。\n\n按右下角的＋建立一個，\n再到「靈感」把相關的想法變成專案的待辦。",
                     15, R.color.text_secondary, false);
             e.setGravity(Gravity.CENTER);
             e.setPadding(Ui.dp(a, 32), Ui.dp(a, 80), Ui.dp(a, 32), Ui.dp(a, 24));
@@ -80,9 +80,7 @@ final class ProjectsPage {
             ((LinearLayout.LayoutParams) bar.getLayoutParams()).topMargin = Ui.dp(a, 12);
             c.addView(bar);
         }
-        int ideas = NoteStore.ideasOf(a, p.id).size(), notes = NoteStore.notesOf(a, p.id).size();
-        TextView info = Ui.text(a, ProjectPicker.progressText(done, todos.size())
-                + "　靈感 " + ideas + "　筆記 " + notes, 13, R.color.text_secondary, false);
+        TextView info = Ui.text(a, ProjectPicker.progressText(done, todos.size()), 13, R.color.text_secondary, false);
         LinearLayout.LayoutParams il = Ui.matchWrap();
         il.topMargin = Ui.dp(a, 8);
         c.addView(info, il);

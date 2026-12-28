@@ -68,7 +68,7 @@ public class EditorActivity extends Activity {
     private int imgWidth;
     private HorizontalScrollView tagScroll;
     private LinearLayout tagFlow;
-    private TextView principleToggle, projectChip;
+    private TextView principleToggle;
     private EditText lastFocused;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -137,6 +137,7 @@ public class EditorActivity extends Activity {
         }
 
         root.addView(Ui.divider(this));
+        ListNumbering.attach(bodyEdit);
         if (!whoamiMode) {
             root.addView(tagBar());
             renderTags();
@@ -198,6 +199,11 @@ public class EditorActivity extends Activity {
         row.setBackgroundColor(Ui.color(this, R.color.nav_bg));
         row.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 12), 0);
         row.addView(Ui.iconButton(this, R.drawable.ic_mic, R.color.icon, "語音輸入", v -> startVoice()));
+        // 編號清單：加上「1. 」，按 Enter 自動接續下一個號碼
+        row.addView(Ui.iconButton(this, R.drawable.ic_numbered, R.color.icon, "編號清單", v -> {
+            bodyEdit.requestFocus();
+            ListNumbering.toggle(bodyEdit);
+        }));
         if (!whoamiMode) {
             row.addView(Ui.iconButton(this, R.drawable.ic_image, R.color.icon, "加入圖片", v -> pickImages()));
             // 拍照取字（標籤已經有上方的「＋ 標籤」，這裡不再放標籤圖示）
@@ -205,18 +211,6 @@ public class EditorActivity extends Activity {
                     v -> startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN)));
             View spacer = new View(this);
             row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-            // 歸入專案
-            projectChip = Ui.oneLine(Ui.text(this, "", 13, R.color.accent, true));
-            projectChip.setMaxWidth(Ui.dp(this, 130));
-            projectChip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-            projectChip.setOnClickListener(v -> ProjectPicker.pick(this, "這則筆記屬於哪個專案？", note.project, true, pid -> {
-                note.project = pid;
-                updateProjectChip();
-            }));
-            updateProjectChip();
-            LinearLayout.LayoutParams pcl = Ui.wrap();
-            pcl.setMarginEnd(Ui.dp(this, 8));
-            row.addView(projectChip, pcl);
             principleToggle = Ui.text(this, "", 13, R.color.gold, true);
             principleToggle.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
             principleToggle.setOnClickListener(v -> {
@@ -229,14 +223,6 @@ public class EditorActivity extends Activity {
         }
         row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
         return row;
-    }
-
-    private void updateProjectChip() {
-        Project p = NoteStore.project(this, note.project);
-        projectChip.setText(p == null ? "📁 專案" : "📁 " + p.name);
-        projectChip.setBackground(p != null
-                ? Ui.round(Ui.color(this, R.color.accent_soft), Ui.dp(this, 16))
-                : Ui.roundStroke(0, Ui.color(this, R.color.accent), Ui.dp(this, 1), Ui.dp(this, 16)));
     }
 
     private void updatePrincipleToggle() {

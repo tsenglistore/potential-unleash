@@ -290,9 +290,9 @@ final class IdeasPage {
     }
 
     private void moveTo(List<String> ids, String pid) {
-        NoteStore.moveIdeas(a, ids, pid);
+        NoteStore.ideasToTodos(a, ids, pid);
         Project p = NoteStore.project(a, pid);
-        Toast.makeText(a, "已把 " + ids.size() + " 則靈感歸入「" + (p == null ? "" : p.name) + "」",
+        Toast.makeText(a, "已把 " + ids.size() + " 則靈感加到「" + (p == null ? "" : p.name) + "」的待辦",
                 Toast.LENGTH_SHORT).show();
         if (selecting) exitSelection();
         refresh();

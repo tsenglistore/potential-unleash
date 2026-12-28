@@ -120,8 +120,6 @@ public class ProjectActivity extends Activity {
         if (newTodo.getParent() != null) ((ViewGroup) newTodo.getParent()).removeView(newTodo);
         content.removeAllViews();
         List<Todo> todos = NoteStore.todosOf(this, projectId);
-        List<Idea> ideas = NoteStore.ideasOf(this, projectId);
-        List<Note> notes = NoteStore.notesOf(this, projectId);
         int done = 0;
         for (Todo t : todos) if (t.done) done++;
 
@@ -170,21 +168,6 @@ public class ProjectActivity extends Activity {
         todoCard.addView(addRow, Ui.matchWrap());
         content.addView(todoCard);
 
-        // ---- 靈感
-        content.addView(header("💡 靈感（" + ideas.size() + "）", "＋ 記靈感",
-                v -> IdeaActivity.open(this, null, projectId)));
-        if (ideas.isEmpty()) {
-            content.addView(hint("到「靈感」頁點卡片上的資料夾圖示，或長按多選，就能把靈感歸進這個專案。"));
-        }
-        for (Idea i : ideas) content.addView(ideaRow(i));
-
-        // ---- 筆記
-        content.addView(header("📄 筆記（" + notes.size() + "）", "＋ 寫筆記",
-                v -> startActivity(new Intent(this, EditorActivity.class).putExtra(EditorActivity.EXTRA_PROJECT, projectId))));
-        if (notes.isEmpty()) {
-            content.addView(hint("寫筆記時按下方工具列的資料夾圖示，或在筆記右上角選擇專案，就會出現在這裡。"));
-        }
-        for (Note n : notes) content.addView(noteRow(n));
     }
 
     // ------------------------------------------------------------------ 待辦
@@ -237,109 +220,7 @@ public class ProjectActivity extends Activity {
         newTodo.post(() -> newTodo.requestFocus());   // 可以連續輸入下一項
     }
 
-    // ------------------------------------------------------------------ 靈感
-
-    private View ideaRow(Idea i) {
-        LinearLayout c = Ui.card(this);
-        c.setOrientation(LinearLayout.HORIZONTAL);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
-        c.setForeground(Ui.selectable(this));
-        TextView text = Ui.text(this, i.text, 15, R.color.text_primary, false);
-        text.setMaxLines(4);
-        text.setEllipsize(TextUtils.TruncateAt.END);
-        text.setLineSpacing(0, 1.2f);
-        c.addView(text, Ui.weight1());
-        ImageView toTodo = Ui.iconButton(this, R.drawable.ic_to_todo, R.color.accent, "轉成待辦", v -> ideaToTodo(i));
-        c.addView(toTodo);
-        c.setOnClickListener(v -> IdeaActivity.open(this, i.id));
-        c.setOnLongClickListener(v -> {
-            new AlertDialog.Builder(this)
-                    .setItems(new String[]{"轉成待辦", "移到其他專案", "移回靈感頁", "刪除"}, (d, w) -> {
-                        if (w == 0) ideaToTodo(i);
-                        else if (w == 1) ProjectPicker.pick(this, "移到哪個專案？", projectId, false,
-                                pid -> NoteStore.moveIdeas(this, Collections.singletonList(i.id), pid));
-                        else if (w == 2) {
-                            NoteStore.moveIdeas(this, Collections.singletonList(i.id), "");
-                            Toast.makeText(this, "已移回靈感頁", Toast.LENGTH_SHORT).show();
-                        } else {
-                            new AlertDialog.Builder(this)
-                                    .setTitle("刪除這則靈感？")
-                                    .setMessage("會從手機和雲端備份中刪除，無法復原。")
-                                    .setNegativeButton("取消", null)
-                                    .setPositiveButton("刪除", (d2, w2) -> NoteStore.deleteIdea(this, i.id))
-                                    .show();
-                        }
-                    })
-                    .show();
-            return true;
-        });
-        return c;
-    }
-
-    private void ideaToTodo(Idea i) {
-        NoteStore.ideaToTodo(this, i, projectId);
-        Toast.makeText(this, "已轉成待辦", Toast.LENGTH_SHORT).show();
-    }
-
-    // ------------------------------------------------------------------ 筆記
-
-    private View noteRow(Note n) {
-        LinearLayout c = Ui.card(this);
-        c.setForeground(Ui.selectable(this));
-        c.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
-        c.addView(Ui.oneLine(Ui.text(this, n.displayTitle(), 15, R.color.text_primary, true)), Ui.matchWrap());
-        String body = n.body.trim().replace('\n', ' ');
-        if (!body.isEmpty() && !body.equals(n.displayTitle())) {
-            TextView b = Ui.text(this, body, 13, R.color.text_secondary, false);
-            b.setMaxLines(2);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams bl = Ui.matchWrap();
-            bl.topMargin = Ui.dp(this, 2);
-            c.addView(b, bl);
-        }
-        c.setOnClickListener(v -> NoteActivity.open(this, n.id));
-        c.setOnLongClickListener(v -> {
-            new AlertDialog.Builder(this)
-                    .setItems(new String[]{"移到其他專案", "移出這個專案"}, (d, w) -> {
-                        if (w == 0) ProjectPicker.pick(this, "移到哪個專案？", projectId, false, pid -> {
-                            n.project = pid;
-                            NoteStore.save(this, n);
-                        });
-                        else {
-                            n.project = "";
-                            NoteStore.save(this, n);
-                            Toast.makeText(this, "已移出專案（筆記還在筆記頁）", Toast.LENGTH_SHORT).show();
-                        }
-                    })
-                    .show();
-            return true;
-        });
-        return c;
-    }
-
-    // ------------------------------------------------------------------ 共用
-
-    private View header(String title, String action, View.OnClickListener l) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.BOTTOM);
-        TextView t = ProjectPicker.sectionTitle(this, title);
-        row.addView(t, Ui.weight1());
-        TextView act = Ui.text(this, action, 14, R.color.accent, true);
-        act.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 20), Ui.dp(this, 4));
-        act.setBackground(Ui.selectable(this));
-        act.setOnClickListener(l);
-        row.addView(act, Ui.wrap());
-        return row;
-    }
-
-    private View hint(String s) {
-        TextView t = Ui.text(this, s, 13, R.color.text_secondary, false);
-        t.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 8));
-        t.setLineSpacing(0, 1.2f);
-        return t;
-    }
+    // ------------------------------------------------------------------ 封存／刪除
 
     private void toggleArchive() {
         if (project == null) return;
@@ -354,7 +235,7 @@ public class ProjectActivity extends Activity {
         if (project == null) return;
         new AlertDialog.Builder(this)
                 .setTitle("刪除「" + project.name + "」？")
-                .setMessage("待辦會一起刪除；裡面的靈感會回到靈感頁，筆記會留在筆記頁，不會不見。\n\n只是做完了的話，建議用「封存」。")
+                .setMessage("專案和裡面的待辦會一起刪除。\n\n只是做完了的話，建議用「封存」。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("刪除", (d, w) -> {
                     NoteStore.deleteProject(this, projectId);
