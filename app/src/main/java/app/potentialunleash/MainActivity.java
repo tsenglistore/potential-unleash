@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     NotesPage notesPage;
     IdeasPage ideasPage;
     HabitsPage habitsPage;
+    private ImageView avatarButton;
     ProjectsPage projectsPage;
 
     private final Runnable onDataChanged = this::refreshCurrent;
@@ -53,8 +54,12 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Ui.color(this, R.color.top_bar));
 
         topBar = Ui.topBar(this, TITLES[0], false);
-        topBar.addAction(R.drawable.ic_cloud, "雲端備份與設定",
+        // 右上角頭像（像 MOJi）：點進個人資料頁（打卡、自動備份）
+        avatarButton = topBar.addAction(R.drawable.ic_person, "個人資料",
                 v -> startActivity(new Intent(this, SettingsActivity.class)));
+        int ap = Ui.dp(this, 8);
+        avatarButton.setPadding(ap, ap, ap, ap);
+        Profile.applyAvatar(avatarButton, R.color.icon);
         root.addView(topBar.view);
         root.addView(Ui.divider(this));
 
@@ -199,6 +204,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshCurrent();
+        Profile.applyAvatar(avatarButton, R.color.icon);
         CloudBackup.syncIfStale(this, 10);
     }
 

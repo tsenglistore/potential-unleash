@@ -55,6 +55,8 @@ final class NoteStore {
     private static long reframeSettingsUpdated;
     /** 核心原則的手動順序（整份以修改時間較新的為準） */
     private static final List<String> principleOrder = new ArrayList<>();
+    /** 小型設定資料（個人資料、接近大自然打卡…），每份各自以 updated 較新的為準 */
+    private static final Map<String, JSONObject> docs = new LinkedHashMap<>();
     private static long principleOrderUpdated;
     private static final List<RecoveryStep> recovery = new ArrayList<>();
     /** 寫過的所有活動（包含已從流程刪掉的），新增步驟時可以直接挑 */
@@ -179,6 +181,15 @@ final class NoteStore {
             for (int i = 0; i < rf.length(); i++) {
                 JSONObject j = rf.optJSONObject(i);
                 if (j != null) reframes.add(Reframe.fromJson(j));
+            }
+        }
+        docs.clear();
+        JSONObject dz = o.optJSONObject("docs");
+        if (dz != null) {
+            for (java.util.Iterator<String> it = dz.keys(); it.hasNext(); ) {
+                String k = it.next();
+                JSONObject d = dz.optJSONObject(k);
+                if (d != null) docs.put(k, d);
             }
         }
         principleOrder.clear();
@@ -771,6 +782,36 @@ final class NoteStore {
         changed(ctx);
     }
 
+    // ------------------------------------------------------------------ 小型設定資料
+
+    /** 取一份設定資料的副本（沒有就是空的） */
+    static JSONObject doc(Context ctx, String key) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            JSONObject d = docs.get(key);
+            try {
+                return d == null ? new JSONObject() : new JSONObject(d.toString());
+            } catch (JSONException e) {
+                return new JSONObject();
+            }
+        }
+    }
+
+    static void saveDoc(Context ctx, String key, JSONObject value) {
+        synchronized (lock) {
+            ensureLoaded(ctx);
+            try {
+                JSONObject copy = new JSONObject(value.toString());
+                copy.put("updated", System.currentTimeMillis());
+                docs.put(key, copy);
+            } catch (JSONException e) {
+                return;
+            }
+            persist(ctx);
+        }
+        changed(ctx);
+    }
+
     /** 手動調整某個專案的待辦順序 */
     static void setTodoOrder(Context ctx, List<String> ids) {
         synchronized (lock) {
@@ -1300,6 +1341,19 @@ final class NoteStore {
                 }
             }
             reframes = new ArrayList<>(rfById.values());
+            JSONObject rdz = o.optJSONObject("docs");
+            if (rdz != null) {
+                for (java.util.Iterator<String> it = rdz.keys(); it.hasNext(); ) {
+                    String k = it.next();
+                    JSONObject r = rdz.optJSONObject(k);
+                    if (r == null) continue;
+                    JSONObject l = docs.get(k);
+                    if (l == null || r.optLong("updated", 0) > l.optLong("updated", 0)) {
+                        docs.put(k, r);
+                        changed = true;
+                    }
+                }
+            }
             JSONObject rpo = o.optJSONObject("principleOrder");
             if (rpo != null && rpo.optLong("updated", 0) > principleOrderUpdated) {
                 principleOrder.clear();
@@ -1427,6 +1481,9 @@ final class NoteStore {
         rs.put("hideAll", reframeHideAll);
         rs.put("updated", reframeSettingsUpdated);
         o.put("reframeSettings", rs);
+        JSONObject dz = new JSONObject();
+        for (Map.Entry<String, JSONObject> e : docs.entrySet()) dz.put(e.getKey(), e.getValue());
+        o.put("docs", dz);
         JSONObject po = new JSONObject();
         po.put("ids", new JSONArray(principleOrder));
         po.put("updated", principleOrderUpdated);
