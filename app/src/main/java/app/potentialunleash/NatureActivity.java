@@ -119,10 +119,7 @@ public class NatureActivity extends Activity {
         btn.setBackground(doneToday
                 ? Ui.roundStroke(0, Ui.color(this, R.color.nature), Ui.dp(this, 1), Ui.dp(this, 24))
                 : Ui.round(Ui.color(this, R.color.nature), Ui.dp(this, 24)));
-        btn.setOnClickListener(v -> {
-            Nature.toggleToday(this);
-            render();
-        });
+        btn.setOnClickListener(v -> Nature.checkIn(this, this::render));
         LinearLayout.LayoutParams bl = Ui.matchWrap();
         bl.topMargin = Ui.dp(this, 12);
         card.addView(btn, bl);

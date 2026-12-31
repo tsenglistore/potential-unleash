@@ -70,6 +70,33 @@ final class Nature {
         save(c, d, next);
     }
 
+    /**
+     * 打卡按鈕：今天還沒打就打卡，已經打了就取消。
+     * 如果比預定日提早去，打完卡問要保留原本的日期，還是重新排。
+     */
+    static void checkIn(Activity a, Runnable after) {
+        boolean wasDone = days(a).contains(todayKey());
+        long plan = next(a);
+        toggleToday(a);
+        if (after != null) after.run();
+        long today = startOfDay(Calendar.getInstance());
+        if (wasDone || plan <= today) return;
+        Calendar pc = Calendar.getInstance();
+        pc.setTimeInMillis(plan);
+        String date = (pc.get(Calendar.MONTH) + 1) + "/" + pc.get(Calendar.DAY_OF_MONTH)
+                + "（" + WEEK[pc.get(Calendar.DAY_OF_WEEK) - 1] + "）";
+        new android.app.AlertDialog.Builder(a)
+                .setTitle("比預定提早去了 🌿")
+                .setMessage("原本預定 " + date + " 去接觸大自然，今天就去了。\n下次的預定要怎麼處理？")
+                .setPositiveButton("重新排日期", (x, w) -> pickNext(a, after))
+                .setNegativeButton("保留 " + date, null)
+                .setNeutralButton("先不排", (x, w) -> {
+                    setNext(a, 0);
+                    if (after != null) after.run();
+                })
+                .show();
+    }
+
     static void setNext(Context c, long day) {
         save(c, days(c), day);
     }
@@ -192,10 +219,7 @@ final class Nature {
         new android.app.AlertDialog.Builder(a)
                 .setTitle("🌿 身心狀態：不良")
                 .setMessage(msg)
-                .setPositiveButton("今天去了，打卡", (x, w) -> {
-                    toggleToday(a);
-                    if (after != null) after.run();
-                })
+                .setPositiveButton("今天去了，打卡", (x, w) -> checkIn(a, after))
                 .setNeutralButton("排下次出門日期", (x, w) -> pickNext(a, after))
                 .setNegativeButton("我知道了", null)
                 .show();
@@ -288,10 +312,7 @@ final class Nature {
         btn.setBackground(doneToday
                 ? Ui.roundStroke(0, Ui.color(a, R.color.nature), Ui.dp(a, 1), Ui.dp(a, 24))
                 : Ui.round(Ui.color(a, R.color.nature), Ui.dp(a, 24)));
-        btn.setOnClickListener(v -> {
-            toggleToday(a);
-            refresh.run();
-        });
+        btn.setOnClickListener(v -> checkIn(a, refresh));
         LinearLayout.LayoutParams bl = Ui.matchWrap();
         bl.topMargin = Ui.dp(a, 12);
         card.addView(btn, bl);
