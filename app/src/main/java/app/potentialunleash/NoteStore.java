@@ -619,14 +619,33 @@ final class NoteStore {
             for (Iterator<Idea> it = ideas.iterator(); it.hasNext(); ) {
                 Idea i = it.next();
                 if (!ideaIds.contains(i.id)) continue;
-                Todo t = Todo.create(projectId, i.text.trim());
-                todos.add(t);
+                // 靈感有分行：每一行各變成一項待辦（照原本順序）
+                List<String> lines = splitTasks(i.text);
+                for (int k = 0; k < lines.size(); k++) {
+                    Todo t = Todo.create(projectId, lines.get(k));
+                    t.created = now + k;
+                    t.updated = now;
+                    todos.add(t);
+                }
                 it.remove();
                 deleted.put(i.id, now);
             }
             persist(ctx);
         }
         changed(ctx);
+    }
+
+    private static final Pattern LIST_MARK = Pattern.compile("^\\s*(?:\\d{1,3}[.．、)）](?!\\d)|[-•・*＊●○▪■□☐✓✔])\\s*");
+
+    /** 把一段文字拆成一行一項；拿掉行首的「1.」「2、」「-」「•」這類清單符號，空行略過 */
+    static List<String> splitTasks(String text) {
+        List<String> out = new ArrayList<>();
+        for (String line : text.split("\\r?\\n")) {
+            String t = LIST_MARK.matcher(line).replaceFirst("").trim();
+            if (!t.isEmpty()) out.add(t);
+        }
+        if (out.isEmpty() && !text.trim().isEmpty()) out.add(text.trim());
+        return out;
     }
 
     /** 舊版歸入專案的靈感（專案頁已經沒有靈感區）→ 轉成該專案的待辦，內容不會不見 */
@@ -642,7 +661,12 @@ final class NoteStore {
                 i.project = "";
                 i.updated = now;
             } else {
-                todos.add(Todo.create(i.project, i.text.trim()));
+                List<String> lines = splitTasks(i.text);
+                for (int k = 0; k < lines.size(); k++) {
+                    Todo t = Todo.create(i.project, lines.get(k));
+                    t.created = now + k;
+                    todos.add(t);
+                }
                 it.remove();
                 deleted.put(i.id, now);
             }
