@@ -202,6 +202,7 @@ final class Ui {
     @SuppressWarnings("deprecation")
     static void fitSystemBars(Activity a, View root) {
         Motion.preferHighRefresh(a);
+        Motion.noHaptics(root);
         if (Build.VERSION.SDK_INT >= 30) {
             a.getWindow().setDecorFitsSystemWindows(false);
         } else {

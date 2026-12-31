@@ -123,7 +123,6 @@ final class NavBar extends View {
                 return true;
             case MotionEvent.ACTION_UP:
                 if (idx == downIndex && onTap != null) {
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     onTap.onTap(idx);
                 }
                 downIndex = -1;

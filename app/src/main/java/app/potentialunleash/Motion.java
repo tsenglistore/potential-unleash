@@ -35,6 +35,20 @@ final class Motion {
         }
     }
 
+    /** 不要震動回饋：整個畫面（包含之後才加進來的元件）都關掉長按震動 */
+    static void noHaptics(View root) {
+        apply(root);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> apply(root));
+    }
+
+    private static void apply(View v) {
+        if (v.isHapticFeedbackEnabled()) v.setHapticFeedbackEnabled(false);
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) apply(g.getChildAt(i));
+        }
+    }
+
     /** 卡片按下縮到 97%，放開用回彈回到原大小 */
     static StateListAnimator pressBounce(Context c) {
         StateListAnimator s = new StateListAnimator();

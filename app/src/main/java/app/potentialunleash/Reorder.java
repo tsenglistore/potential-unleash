@@ -121,7 +121,6 @@ final class Reorder {
             // 拖動中的那列：淡紫底色標示（不換陰影，避免閃爍）
             row.setBackground(Ui.round(Ui.color(row.getContext(), R.color.accent_soft), Ui.dp(row.getContext(), oldElevation > 0 ? 16 : 8)));
             row.setTranslationZ(Ui.dp(row.getContext(), 2));
-            row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             if (scroll != null) scroll.postOnAnimation(autoScroll);
         }
 
@@ -149,7 +148,6 @@ final class Reorder {
                 if (now != was) {
                     shifted[j] = now;
                     v.animate().translationY(now ? (j > self ? -gap : gap) : 0).setDuration(180).start();
-                    row.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
                 }
             }
         }

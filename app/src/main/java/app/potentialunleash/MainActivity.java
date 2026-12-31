@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
         setContentView(root);
         applyInsets(root, nlp, flp);
         Motion.preferHighRefresh(this);
+        Motion.noHaptics(root);
 
         NoteStore.addListener(onDataChanged);
         currentTab = TAB_HOME;
@@ -230,10 +231,9 @@ public class MainActivity extends Activity {
         updateHeader(animate);
         fab.setVisibility(tab == TAB_HABITS ? View.GONE : View.VISIBLE);
         refreshCurrent();
-        if (animate) Motion.staggerIn(pages[tab]);
     }
 
-    /** 頁首文字換頁時淡入；精華頁顯示問候語 */
+    /** 頁首文字（直接換，不做浮動）；精華頁顯示問候語 */
     private void updateHeader(boolean animate) {
         title.setText(TITLES[currentTab]);
         String sub = SUBTITLES[currentTab];
@@ -247,14 +247,6 @@ public class MainActivity extends Activity {
                     + c.get(java.util.Calendar.DAY_OF_MONTH) + "日 週" + wk[c.get(java.util.Calendar.DAY_OF_WEEK) - 1];
         }
         subtitle.setText(sub);
-        if (animate) {
-            for (View v : new View[]{title, subtitle}) {
-                v.setAlpha(0f);
-                v.setTranslationY(Ui.dp(this, 8));
-                v.animate().alpha(v == subtitle ? 0.82f : 1f).translationY(0).setDuration(260)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            }
-        }
     }
 
     /** 五個分頁都更新（資料量小，左右滑時旁邊的頁才會是最新的） */
