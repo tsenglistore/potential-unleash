@@ -16,9 +16,6 @@ final class HomePage {
     private final MainActivity a;
     private final LinearLayout column;
     private static final int WHOAMI_LINES = 3;
-    private boolean whoamiExpanded;
-    /** 上次量到「我是誰」超過 3 行（重新整理時先沿用，畫面才不會跳） */
-    private boolean whoamiLong;
 
     HomePage(MainActivity a) {
         this.a = a;
@@ -64,36 +61,9 @@ final class HomePage {
         card.addView(body, lp);
 
         if (!text.isEmpty()) {
-            // 超過 3 行就先收起來，點「展開」看全部
-            TextView toggle = Ui.text(a, "", 14, R.color.accent, true);
-            toggle.setPadding(0, Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 4));
-            toggle.setBackground(Ui.selectable(a));
-            toggle.setVisibility(whoamiLong ? View.VISIBLE : View.GONE);
-            toggle.setOnClickListener(v -> {
-                whoamiExpanded = !whoamiExpanded;
-                applyWhoamiCollapse(body, toggle);
-            });
-            card.addView(toggle, Ui.wrap());
-            // 先直接套用收合狀態（避免重新整理時先顯示全文再縮起來，造成畫面跳動）
-            if (whoamiLong || !whoamiExpanded) applyWhoamiCollapse(body, toggle);
-            // 排版完成後用完整文字算一次總行數，決定要不要顯示「展開／收合」
-            body.post(() -> {
-                int w = body.getWidth() - body.getPaddingLeft() - body.getPaddingRight();
-                if (w <= 0) return;
-                android.text.StaticLayout full = android.text.StaticLayout.Builder
-                        .obtain(text, 0, text.length(), body.getPaint(), w)
-                        .setLineSpacing(body.getLineSpacingExtra(), body.getLineSpacingMultiplier())
-                        .build();
-                whoamiLong = full.getLineCount() > WHOAMI_LINES;
-                if (!whoamiLong) {
-                    toggle.setVisibility(View.GONE);
-                    body.setMaxLines(Integer.MAX_VALUE);
-                    body.setEllipsize(null);
-                    return;
-                }
-                toggle.setVisibility(View.VISIBLE);
-                applyWhoamiCollapse(body, toggle);
-            });
+            // 首頁只顯示前 3 行，點內容打開全螢幕閱讀頁看全部
+            body.setMaxLines(WHOAMI_LINES);
+            body.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
             TextView when = Ui.text(a, "最後更新：" + Ui.ago(NoteStore.whoamiUpdated(a)), 12,
                     R.color.text_secondary, false);
@@ -102,18 +72,6 @@ final class HomePage {
             card.addView(when, wl);
         }
         return card;
-    }
-
-    private void applyWhoamiCollapse(TextView body, TextView toggle) {
-        if (whoamiExpanded) {
-            body.setMaxLines(Integer.MAX_VALUE);
-            body.setEllipsize(null);
-            toggle.setText("收合 ▴");
-        } else {
-            body.setMaxLines(WHOAMI_LINES);
-            body.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            toggle.setText("展開 ▾");
-        }
     }
 
     // ------------------------------------------------------------------ 心法
