@@ -113,7 +113,10 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        CloudBackup.onChanged = this::refresh;
+        CloudBackup.onChanged = () -> {
+            refresh();
+            refreshProfile();       // 從雲端拿回大頭貼後馬上顯示
+        };
         refresh();
         refreshProfile();
     }

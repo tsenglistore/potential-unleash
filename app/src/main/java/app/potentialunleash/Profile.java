@@ -36,16 +36,39 @@ final class Profile {
         NoteStore.saveDoc(c, DOC, o);
     }
 
-    private static File avatarFile(Context c) {
+    /** 舊版存在 files/avatar.jpg、只在這支手機；新版放在圖片資料夾，檔名記在個人資料裡，會跟著雲端備份 */
+    private static File legacyFile(Context c) {
         return new File(c.getFilesDir(), "avatar.jpg");
     }
 
+    private static String avatarName(Context c) {
+        return NoteStore.doc(c, DOC).optString("avatar", "");
+    }
+
+    /** 把舊版的大頭貼搬進會備份的位置（只做一次） */
+    static void migrate(Context c) {
+        File old = legacyFile(c);
+        if (!old.exists() || !avatarName(c).isEmpty()) return;
+        String name = "avatar_" + System.currentTimeMillis() + ".jpg";
+        if (old.renameTo(ImageUtil.file(c, name))) setAvatarName(c, name);
+    }
+
+    private static void setAvatarName(Context c, String name) {
+        JSONObject o = NoteStore.doc(c, DOC);
+        try {
+            o.put("avatar", name);
+        } catch (JSONException ignored) {
+        }
+        NoteStore.saveDoc(c, DOC, o);
+    }
+
     static Bitmap avatar(Context c) {
-        File f = avatarFile(c);
+        String name = avatarName(c);
+        File f = name.isEmpty() ? legacyFile(c) : ImageUtil.file(c, name);
         return f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
     }
 
-    /** 從相簿選的圖片：裁成正方形、最大 1080px 存起來（點開預覽時才清楚） */
+    /** 從相簿選的圖片：裁成正方形、最大 1080px 存起來（點開預覽時才清楚），並跟著雲端備份 */
     static boolean saveAvatar(Context c, Uri uri) {
         try {
             Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.getContentResolver(), uri),
@@ -57,10 +80,15 @@ final class Profile {
                     });
             int s = Math.min(b.getWidth(), b.getHeight());
             Bitmap sq = Bitmap.createBitmap(b, (b.getWidth() - s) / 2, (b.getHeight() - s) / 2, s, s);
-            Bitmap out = s > 1080 ? Bitmap.createScaledBitmap(sq, 1080, 1080, true) : sq;   // 預覽要夠清楚
-            try (FileOutputStream fo = new FileOutputStream(avatarFile(c))) {
+            Bitmap out = s > 1080 ? Bitmap.createScaledBitmap(sq, 1080, 1080, true) : sq;
+            String name = "avatar_" + System.currentTimeMillis() + ".jpg";
+            try (FileOutputStream fo = new FileOutputStream(ImageUtil.file(c, name))) {
                 out.compress(Bitmap.CompressFormat.JPEG, 90, fo);
             }
+            String old = avatarName(c);
+            setAvatarName(c, name);
+            if (!old.isEmpty()) ImageUtil.file(c, old).delete();
+            legacyFile(c).delete();
             return true;
         } catch (Exception e) {
             return false;

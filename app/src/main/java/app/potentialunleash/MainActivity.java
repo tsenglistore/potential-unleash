@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
         column.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        Profile.migrate(this);        // 舊版大頭貼搬到會備份的位置
         homePage = new HomePage(this);
         notesPage = new NotesPage(this);
         ideasPage = new IdeasPage(this);

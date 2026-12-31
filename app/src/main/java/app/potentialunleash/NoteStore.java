@@ -1194,6 +1194,10 @@ final class NoteStore {
         synchronized (lock) {
             ensureLoaded(ctx);
             for (Note n : notes) out.addAll(n.images);
+            // 大頭貼也跟著雲端備份
+            JSONObject prof = docs.get("profile");
+            String av = prof == null ? "" : prof.optString("avatar", "");
+            if (!av.isEmpty()) out.add(av);
         }
         return out;
     }
