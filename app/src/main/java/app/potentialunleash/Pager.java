@@ -27,9 +27,10 @@ final class Pager extends ViewGroup {
         void onDragStart();
     }
 
-    // 彈簧：剛度與阻尼（阻尼比約 0.82，放手會有輕微回彈）
-    private static final float STIFFNESS = 420f;
-    private static final float DAMPING = 2f * 0.82f * (float) Math.sqrt(STIFFNESS);
+    // 彈簧：跟十點睡相同——臨界阻尼、角頻率 15（不回彈，滑過去的速度和十點睡一樣）
+    private static final float OMEGA = 15f;
+    private static final float STIFFNESS = OMEGA * OMEGA;
+    private static final float DAMPING = 2f * OMEGA;
 
     private Listener listener;
     private final int touchSlop, minFling;
@@ -71,7 +72,7 @@ final class Pager extends ViewGroup {
         super(c);
         ViewConfiguration vc = ViewConfiguration.get(c);
         touchSlop = vc.getScaledTouchSlop();
-        minFling = vc.getScaledMinimumFlingVelocity() * 4;
+        minFling = Math.round(350 * c.getResources().getDisplayMetrics().density);   // 跟十點睡一樣
     }
 
     void setListener(Listener l) { listener = l; }
@@ -106,6 +107,11 @@ final class Pager extends ViewGroup {
     private void applyPos() {
         int w = getWidth();
         if (w > 0) scrollTo(Math.round(pos * w), 0);
+        // 跟十點睡一樣：離開中間的分頁會慢慢變淡
+        for (int i = 0; i < getChildCount(); i++) {
+            float off = Math.min(1f, Math.abs(i - pos));
+            getChildAt(i).setAlpha(1f - 0.7f * off);
+        }
         if (listener != null) listener.onScroll(pos);
     }
 
@@ -186,7 +192,7 @@ final class Pager extends ViewGroup {
                 float max = getChildCount() - 1;
                 float p = pos - dx / w;
                 // 超出頭尾：阻力
-                if (p < 0 || p > max) p = pos - dx / w * 0.35f;
+                if (p < 0 || p > max) p = pos - dx / w * 0.3f;
                 pos = Math.max(-0.25f, Math.min(max + 0.25f, p));
                 applyPos();
                 return true;
