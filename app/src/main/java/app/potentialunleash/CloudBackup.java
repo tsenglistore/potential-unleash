@@ -180,7 +180,8 @@ final class CloudBackup {
 
     /** 停止備份：筆記留在手機上，雲端資料也保留 */
     static void disable(Context ctx) {
-        prefs(ctx).edit().putBoolean("enabled", false).putString("error", "").apply();
+        // 登出：不再備份，也忘掉這個帳號（下次登入要重新選帳號）
+        prefs(ctx).edit().putBoolean("enabled", false).putString("error", "").remove("email").apply();
         notifyChanged();
     }
 

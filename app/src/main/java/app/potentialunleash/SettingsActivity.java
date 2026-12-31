@@ -136,7 +136,7 @@ public class SettingsActivity extends Activity {
             status.setText("✓ 已開啟" + (email.isEmpty() ? "" : "\n帳號：" + email)
                     + "\n上次同步：" + Ui.ago(CloudBackup.lastSync(this)));
         } else {
-            status.setText("尚未開啟");
+            status.setText("尚未登入，目前沒有備份");
         }
         String err = CloudBackup.lastError(this);
         error.setText(err);
@@ -146,14 +146,14 @@ public class SettingsActivity extends Activity {
         if (on) {
             addButton("立即同步", true, () -> CloudBackup.requestSync(this));
             addButton("切換帳號", false, () -> CloudBackup.startEnable(this));
-            addButton("停止", false, () -> new AlertDialog.Builder(this)
-                    .setTitle("停止雲端備份？")
-                    .setMessage("筆記會留在手機上，雲端已備份的資料也會保留。")
+            addButton("登出", false, () -> new AlertDialog.Builder(this)
+                    .setTitle("登出 Google 帳號？")
+                    .setMessage("登出後就不會再自動備份。手機上的資料會留著，雲端已備份的資料也會保留，之後再登入同一個帳號就能繼續。")
                     .setNegativeButton("取消", null)
-                    .setPositiveButton("停止", (d, w) -> CloudBackup.disable(this))
+                    .setPositiveButton("登出", (d, w) -> CloudBackup.disable(this))
                     .show());
         } else {
-            addButton("開啟雲端備份", true, () -> CloudBackup.startEnable(this));
+            addButton("登入 Google 帳號", true, () -> CloudBackup.startEnable(this));
         }
     }
 
