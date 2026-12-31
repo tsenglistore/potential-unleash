@@ -184,8 +184,16 @@ public class SettingsActivity extends Activity {
         android.widget.FrameLayout.LayoutParams cl = new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
-        cl.bottomMargin = Ui.dp(this, 48);
+        cl.bottomMargin = Ui.dp(this, 96);
         box.addView(change, cl);
+        // 避開手機下方的導覽列（全螢幕時按鈕才不會被壓到最底）
+        box.setOnApplyWindowInsetsListener((v, insets) -> {
+            int bottom = insets.getInsets(android.view.WindowInsets.Type.systemBars()).bottom;
+            android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) change.getLayoutParams();
+            lp.bottomMargin = bottom + Ui.dp(this, 96);
+            change.setLayoutParams(lp);
+            return insets;
+        });
         d.setContentView(box);
         d.show();
     }
