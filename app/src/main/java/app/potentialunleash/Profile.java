@@ -45,19 +45,19 @@ final class Profile {
         return f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
     }
 
-    /** 從相簿選的圖片：裁成正方形、縮成 320px 存起來 */
+    /** 從相簿選的圖片：裁成正方形、最大 1080px 存起來（點開預覽時才清楚） */
     static boolean saveAvatar(Context c, Uri uri) {
         try {
             Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.getContentResolver(), uri),
                     (dec, info, src) -> {
                         int w = info.getSize().getWidth(), h = info.getSize().getHeight();
-                        float k = Math.min(1f, 640f / Math.min(w, h));
+                        float k = Math.min(1f, 1440f / Math.min(w, h));
                         dec.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
                         dec.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                     });
             int s = Math.min(b.getWidth(), b.getHeight());
             Bitmap sq = Bitmap.createBitmap(b, (b.getWidth() - s) / 2, (b.getHeight() - s) / 2, s, s);
-            Bitmap out = Bitmap.createScaledBitmap(sq, 320, 320, true);
+            Bitmap out = s > 1080 ? Bitmap.createScaledBitmap(sq, 1080, 1080, true) : sq;   // 預覽要夠清楚
             try (FileOutputStream fo = new FileOutputStream(avatarFile(c))) {
                 out.compress(Bitmap.CompressFormat.JPEG, 90, fo);
             }

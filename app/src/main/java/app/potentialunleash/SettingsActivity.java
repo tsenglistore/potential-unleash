@@ -42,8 +42,11 @@ public class SettingsActivity extends Activity {
         avatarView = new android.widget.ImageView(this);
         avatarView.setBackground(Ui.round(Ui.color(this, R.color.accent_soft), Ui.dp(this, 36)));
         avatarView.setContentDescription("更換頭像");
-        avatarView.setOnClickListener(v -> startActivityForResult(
-                new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), REQ_AVATAR));
+        // 點頭像：有照片就全螢幕預覽（預覽裡可以更換），沒有就直接選照片
+        avatarView.setOnClickListener(v -> {
+            if (Profile.avatar(this) == null) pickAvatar();
+            else previewAvatar();
+        });
         me.addView(avatarView, new LinearLayout.LayoutParams(Ui.dp(this, 72), Ui.dp(this, 72)));
         LinearLayout who = new LinearLayout(this);
         who.setOrientation(LinearLayout.VERTICAL);
@@ -54,7 +57,7 @@ public class SettingsActivity extends Activity {
             refreshProfile();
         }));
         who.addView(nameView, Ui.matchWrap());
-        who.addView(Ui.text(this, "點頭像換照片、點名字改暱稱", 12, R.color.text_secondary, false), Ui.matchWrap());
+        who.addView(Ui.text(this, "點頭像預覽、點名字改暱稱", 12, R.color.text_secondary, false), Ui.matchWrap());
         me.addView(who, Ui.weight1());
         column.addView(me);
 
@@ -149,6 +152,42 @@ public class SettingsActivity extends Activity {
         } else {
             addButton("開啟雲端備份", true, () -> CloudBackup.startEnable(this));
         }
+    }
+
+    private void pickAvatar() {
+        startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), REQ_AVATAR);
+    }
+
+    /** 全螢幕預覽頭像：點一下或按返回關閉，下方可以更換照片 */
+    private void previewAvatar() {
+        android.graphics.Bitmap b = Profile.avatar(this);
+        if (b == null) return;
+        android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setBackgroundColor(0xFF000000);
+        android.widget.ImageView img = new android.widget.ImageView(this);
+        img.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        img.setImageBitmap(b);
+        img.setContentDescription("頭像");
+        box.addView(img, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        box.setOnClickListener(v -> d.dismiss());
+        img.setOnClickListener(v -> d.dismiss());
+        TextView change = Ui.text(this, "更換照片", 15, R.color.white, true);
+        change.setGravity(android.view.Gravity.CENTER);
+        change.setPadding(Ui.dp(this, 28), Ui.dp(this, 12), Ui.dp(this, 28), Ui.dp(this, 12));
+        change.setBackground(Ui.roundStroke(0x33FFFFFF, 0xFFFFFFFF, Ui.dp(this, 1), Ui.dp(this, 24)));
+        change.setOnClickListener(v -> {
+            d.dismiss();
+            pickAvatar();
+        });
+        android.widget.FrameLayout.LayoutParams cl = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+        cl.bottomMargin = Ui.dp(this, 48);
+        box.addView(change, cl);
+        d.setContentView(box);
+        d.show();
     }
 
     private void refreshProfile() {
