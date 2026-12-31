@@ -346,6 +346,7 @@ final class IdeasPage {
         final TextView text, date;
         final ImageView heart, check;
         ImageView folder;
+        LinearLayout icons;
         final LinearLayout card;
         Idea idea;
 
@@ -390,23 +391,24 @@ final class IdeasPage {
             for (ImageView b : new ImageView[]{heart, folder}) {
                 int ip = Ui.dp(a, 9);
                 b.setPadding(ip, ip, ip, ip);
-                b.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 42), Ui.dp(a, 42)));
+                b.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(a, 40), Ui.dp(a, 40)));
             }
-            LinearLayout icons = new LinearLayout(a);
-            icons.setOrientation(LinearLayout.VERTICAL);
+            // 愛心、資料夾橫排；多選時同一個位置換成勾勾（大小不變，卡片高度才不會跳，長按也不會多選到下一則）
+            icons = new LinearLayout(a);
+            icons.setOrientation(LinearLayout.HORIZONTAL);
             icons.addView(heart);
             icons.addView(folder);
-            card.addView(icons);
-            // 多選時，愛心換成勾勾
             check = new ImageView(a);
             check.setImageResource(R.drawable.ic_check);
             check.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
             int cp = Ui.dp(a, 4);
             check.setPadding(cp, cp, cp, cp);
             check.setBackground(Ui.round(Ui.color(a, R.color.accent), Ui.dp(a, 13)));
-            LinearLayout.LayoutParams ckl = new LinearLayout.LayoutParams(Ui.dp(a, 26), Ui.dp(a, 26));
-            ckl.setMargins(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 12), 0);
-            card.addView(check, ckl);
+            android.widget.FrameLayout slot = new android.widget.FrameLayout(a);
+            slot.addView(icons, new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 80), Ui.dp(a, 40)));
+            slot.addView(check, new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 26), Ui.dp(a, 26),
+                    Gravity.CENTER));
+            card.addView(slot, new LinearLayout.LayoutParams(Ui.dp(a, 80), Ui.dp(a, 40)));
 
             root = new LinearLayout(a);
             root.addView(card);
@@ -421,12 +423,11 @@ final class IdeasPage {
             heart.setImageTintList(ColorStateList.valueOf(Ui.color(a, i.favorite ? R.color.error : R.color.icon)));
             heart.setContentDescription(i.favorite ? "移出我的最愛" : "加入我的最愛");
             boolean sel = selecting && selected.contains(i.id);
-            heart.setVisibility(selecting ? View.GONE : View.VISIBLE);
-            folder.setVisibility(selecting ? View.GONE : View.VISIBLE);
-            check.setVisibility(sel ? View.VISIBLE : View.GONE);
+            icons.setVisibility(selecting ? View.INVISIBLE : View.VISIBLE);
+            check.setVisibility(sel ? View.VISIBLE : View.INVISIBLE);
             card.setBackground(sel
-                    ? Ui.roundStroke(Ui.color(a, R.color.accent_soft), Ui.color(a, R.color.accent), Ui.dp(a, 2), Ui.dp(a, 16))
-                    : Ui.round(Ui.color(a, R.color.surface), Ui.dp(a, 16)));
+                    ? Ui.roundStroke(Ui.color(a, R.color.accent_soft), Ui.color(a, R.color.accent), Ui.dp(a, 2), Ui.dp(a, 20))
+                    : Ui.round(Ui.color(a, R.color.surface), Ui.dp(a, 20)));
         }
     }
 }

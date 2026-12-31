@@ -38,7 +38,8 @@ final class DragSelect {
     private int anchor = -1, last = -1;
     private boolean selectMode;               // true = 一路選取；false = 一路取消
     private final Set<String> base = new LinkedHashSet<>();
-    private float lastY;
+    private float lastY, startY = Float.NaN;
+    private boolean moved;
     private int scrollSpeed;
 
     private final Runnable autoScroll = new Runnable() {
@@ -60,6 +61,12 @@ final class DragSelect {
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE:
                     lastY = ev.getY();
+                    if (Float.isNaN(startY)) startY = lastY;
+                    // 手指要真的移動一段距離才開始連續選取（避免長按時手指微晃多選到下一則）
+                    if (!moved) {
+                        if (Math.abs(lastY - startY) < Ui.dp(list.getContext(), 16)) return true;
+                        moved = true;
+                    }
                     update(lastY);
                     updateAutoScroll(lastY);
                     return true;
@@ -82,6 +89,8 @@ final class DragSelect {
         String id = host.idAt(position);
         if (id == null) return;
         active = true;
+        moved = false;
+        startY = Float.NaN;
         anchor = position;
         last = position;
         selectMode = host.selection().contains(id);
