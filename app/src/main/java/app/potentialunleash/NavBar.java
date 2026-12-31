@@ -72,38 +72,35 @@ final class NavBar extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        float iw = itemWidth();
-        int pad = Ui.dp(getContext(), 6);
-        // 底色：前緣先走、後緣後到（拉長效果）
+        // 底色：圖示後面的小膠囊；移動時前緣先走、後緣後到（拉長效果）
         int i = (int) Math.floor(position);
         float f = position - i;
         float lead = Math.min(1f, f * 1.6f);
         float trail = Math.max(0f, (f - 0.375f) * 1.6f);
-        float left = getPaddingLeft() + iw * (i + trail) + pad;
-        float right = getPaddingLeft() + iw * (i + 1 + lead) - pad;
-        if (i >= icons.length - 1) {
-            left = getPaddingLeft() + iw * i + pad;
-            right = left + iw - pad * 2;
-        }
-        float top = pad, bottom = getHeight() - pad;
-        rect.set(left, top, right, bottom);
-        float r = (bottom - top) / 2f;
+        int next = Math.min(icons.length - 1, i + 1);
+        float half = Ui.dp(getContext(), 30);
+        float left = itemCenter(i) + (itemCenter(next) - itemCenter(i)) * trail - half;
+        float right = itemCenter(i) + (itemCenter(next) - itemCenter(i)) * lead + half;
+        float pillTop = getHeight() / 2f - Ui.dp(getContext(), 21);
+        float pillBottom = pillTop + Ui.dp(getContext(), 32);
+        rect.set(left, pillTop, right, pillBottom);
+        float r = (pillBottom - pillTop) / 2f;
         c.drawRoundRect(rect, r, r, pill);
 
         int size = Ui.dp(getContext(), 24);
-        float iconTop = getHeight() / 2f - Ui.dp(getContext(), 15);
+        float iconTop = getHeight() / 2f - Ui.dp(getContext(), 17);
         for (int k = 0; k < icons.length; k++) {
             float closeness = Math.max(0f, 1f - Math.abs(position - k));
             int col = blend(colorOff, colorOn, closeness);
             float cx = itemCenter(k);
-            float scale = 1f + 0.08f * closeness;
+            float scale = 1f;
             int s = Math.round(size * scale);
             Drawable d = icons[k];
             d.setTint(col);
             d.setBounds(Math.round(cx - s / 2f), Math.round(iconTop), Math.round(cx + s / 2f), Math.round(iconTop + s));
             d.draw(c);
             text.setColor(col);
-            c.drawText(labels[k], cx, iconTop + size + Ui.dp(getContext(), 15), text);
+            c.drawText(labels[k], cx, iconTop + size + Ui.dp(getContext(), 19), text);
         }
     }
 

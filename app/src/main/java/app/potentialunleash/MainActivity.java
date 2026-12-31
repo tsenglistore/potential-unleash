@@ -151,38 +151,33 @@ public class MainActivity extends Activity {
         return f;
     }
 
-    /** 漸層頁首：大標題、副標題（精華頁是問候語）、右邊頭像 */
+    /** 簡潔白底頁首：上面一行小字（日期／標語），下面大標題（精華頁是問候語），右邊頭像 */
     private LinearLayout makeHeader() {
         LinearLayout h = new LinearLayout(this);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF5B4BDB, 0xFF6E5CF2, 0xFF4F86F0});
-        float r = Ui.dp(this, 28);
-        g.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
-        h.setBackground(g);
-        h.setElevation(Ui.dp(this, 4));
+        h.setBackgroundColor(Ui.color(this, R.color.surface));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        title = Ui.text(this, TITLES[0], 26, R.color.white, true);
-        subtitle = Ui.text(this, "", 13, R.color.white, false);
-        subtitle.setAlpha(0.82f);
-        texts.addView(title, Ui.matchWrap());
-        LinearLayout.LayoutParams sl = Ui.matchWrap();
-        sl.topMargin = Ui.dp(this, 2);
-        texts.addView(subtitle, sl);
+        subtitle = Ui.text(this, "", 13, R.color.text_secondary, false);
+        title = Ui.text(this, TITLES[0], 24, R.color.text_primary, true);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(subtitle, Ui.matchWrap());
+        LinearLayout.LayoutParams tl = Ui.matchWrap();
+        tl.topMargin = Ui.dp(this, 2);
+        texts.addView(title, tl);
         h.addView(texts, Ui.weight1());
-        // 右上角頭像（像 MOJi）：白色外圈，點進個人資料頁
+        // 右上角頭像（像 MOJi）：點進個人資料頁
         avatarButton = new ImageView(this);
-        int ring = Ui.dp(this, 2);
-        avatarButton.setPadding(ring, ring, ring, ring);
-        avatarButton.setBackground(Ui.round(0xFFFFFFFF, Ui.dp(this, 24)));
+        avatarButton.setBackground(Ui.round(Ui.color(this, R.color.accent_soft), Ui.dp(this, 22)));
         avatarButton.setContentDescription("個人資料");
         avatarButton.setStateListAnimator(Motion.pressBounce(this));
         avatarButton.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         Profile.applyAvatar(avatarButton, R.color.accent);
-        h.addView(avatarButton, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
+        al.setMarginStart(Ui.dp(this, 12));
+        h.addView(avatarButton, al);
         return h;
     }
 
@@ -196,7 +191,7 @@ public class MainActivity extends Activity {
             android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
                     | android.view.WindowInsets.Type.displayCutout());
             int side = Ui.dp(this, 22);
-            header.setPadding(side + bars.left, bars.top + Ui.dp(this, 14), side + bars.right, Ui.dp(this, 22));
+            header.setPadding(side + bars.left, bars.top + Ui.dp(this, 18), side + bars.right, Ui.dp(this, 14));
             nlp.setMargins(Ui.dp(this, 18) + bars.left, 0, Ui.dp(this, 18) + bars.right, bars.bottom + Ui.dp(this, 12));
             nav.setLayoutParams(nlp);
             flp.setMargins(0, 0, Ui.dp(this, 22) + bars.right, bars.bottom + Ui.dp(this, 12 + 64 + 16));
@@ -207,9 +202,12 @@ public class MainActivity extends Activity {
             return android.view.WindowInsets.CONSUMED;
         });
         root.requestApplyInsets();
-        // 狀態列在漸層上：用白色圖示
+        // 白底頁首：狀態列用深色圖示
         android.view.WindowInsetsController c = getWindow().getInsetsController();
-        if (c != null) c.setSystemBarsAppearance(0, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+        if (c != null) c.setSystemBarsAppearance(android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
     }
 
     private int bottomPad;
@@ -235,18 +233,20 @@ public class MainActivity extends Activity {
 
     /** 頁首文字（直接換，不做浮動）；精華頁顯示問候語 */
     private void updateHeader(boolean animate) {
-        title.setText(TITLES[currentTab]);
-        String sub = SUBTITLES[currentTab];
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        String[] wk = {"日", "一", "二", "三", "四", "五", "六"};
+        String date = (c.get(java.util.Calendar.MONTH) + 1) + "月" + c.get(java.util.Calendar.DAY_OF_MONTH)
+                + "日 週" + wk[c.get(java.util.Calendar.DAY_OF_WEEK) - 1];
         if (currentTab == TAB_HOME) {
-            java.util.Calendar c = java.util.Calendar.getInstance();
             int h = c.get(java.util.Calendar.HOUR_OF_DAY);
             String hi = h < 5 ? "夜深了" : h < 11 ? "早安" : h < 14 ? "午安" : h < 18 ? "下午好" : "晚安";
             String name = Profile.name(this);
-            String[] wk = {"日", "一", "二", "三", "四", "五", "六"};
-            sub = hi + (name.isEmpty() ? "" : "，" + name) + "・" + (c.get(java.util.Calendar.MONTH) + 1) + "月"
-                    + c.get(java.util.Calendar.DAY_OF_MONTH) + "日 週" + wk[c.get(java.util.Calendar.DAY_OF_WEEK) - 1];
+            title.setText(hi + (name.isEmpty() ? "" : "，" + name));
+            subtitle.setText(date);
+        } else {
+            title.setText(TITLES[currentTab]);
+            subtitle.setText(SUBTITLES[currentTab]);
         }
-        subtitle.setText(sub);
     }
 
     /** 五個分頁都更新（資料量小，左右滑時旁邊的頁才會是最新的） */
