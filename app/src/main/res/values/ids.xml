@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="tag_image" type="id" />
+    <item name="pad_bottom_done" type="id" />
+    <item name="pad_static" type="id" />
 </resources>

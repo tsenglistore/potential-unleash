@@ -127,8 +127,13 @@ final class Ui {
         l.setOrientation(LinearLayout.VERTICAL);
         int p = dp(c, 16);
         l.setPadding(p, p, p, p);
-        l.setBackground(round(color(c, R.color.surface), dp(c, 16)));
-        l.setElevation(dp(c, 1));
+        l.setBackground(round(color(c, R.color.surface), dp(c, 20)));
+        l.setElevation(dp(c, 2));
+        if (Build.VERSION.SDK_INT >= 28) {           // 帶一點紫色的柔和陰影
+            l.setOutlineAmbientShadowColor(0x335B4BDB);
+            l.setOutlineSpotShadowColor(0x445B4BDB);
+        }
+        l.setStateListAnimator(Motion.pressBounce(c));   // 按下縮一下、放開彈回
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8));
@@ -196,6 +201,7 @@ final class Ui {
      */
     @SuppressWarnings("deprecation")
     static void fitSystemBars(Activity a, View root) {
+        Motion.preferHighRefresh(a);
         if (Build.VERSION.SDK_INT >= 30) {
             a.getWindow().setDecorFitsSystemWindows(false);
         } else {

@@ -39,6 +39,7 @@ final class QuadrantsPanel {
         view = new LinearLayout(a);
         view.setOrientation(LinearLayout.VERTICAL);
         view.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), Ui.dp(a, 12));
+        view.setTag(R.id.pad_static, Boolean.TRUE);      // 底部讓出懸浮導覽列的空間
 
         // 說明＋清除已完成
         LinearLayout top = new LinearLayout(a);

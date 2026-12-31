@@ -11,5 +11,14 @@
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <!-- 打開／關閉頁面：從右邊滑入、往右滑出，下面那頁輕微位移變暗 -->
+        <item name="android:windowAnimationStyle">@style/PageSlide</item>
+    </style>
+
+    <style name="PageSlide" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/slide_in_right</item>
+        <item name="android:activityOpenExitAnimation">@anim/slide_out_left_part</item>
+        <item name="android:activityCloseEnterAnimation">@anim/slide_in_left_part</item>
+        <item name="android:activityCloseExitAnimation">@anim/slide_out_right</item>
     </style>
 </resources>
