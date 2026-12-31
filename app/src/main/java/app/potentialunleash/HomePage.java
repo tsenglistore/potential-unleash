@@ -32,6 +32,7 @@ final class HomePage {
 
     void refresh() {
         column.removeAllViews();
+        column.addView(Nature.statusBar(a));
         column.addView(whoamiCard());
         column.addView(wisdomCard());
         column.addView(principlesCard());

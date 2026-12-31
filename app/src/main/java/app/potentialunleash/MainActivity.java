@@ -205,6 +205,7 @@ public class MainActivity extends Activity {
         super.onResume();
         refreshCurrent();
         Profile.applyAvatar(avatarButton, R.color.icon);
+        Nature.maybeWarn(this, this::refreshCurrent);
         CloudBackup.syncIfStale(this, 10);
     }
 

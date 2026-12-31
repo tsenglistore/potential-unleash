@@ -130,6 +130,77 @@ final class Nature {
         d.show();
     }
 
+    // ------------------------------------------------------------------ 身心狀態（依幾天沒接觸大自然）
+
+    static final int GOOD = 0, NORMAL = 1, BAD = 2, NONE = -1;
+
+    /** 良好 0–3 天｜普通 4–7 天｜不良 8 天以上；沒有任何紀錄 = NONE */
+    static int level(Context c) {
+        int d = daysSinceLast(c);
+        if (d < 0) return NONE;
+        if (d <= 3) return GOOD;
+        if (d <= 7) return NORMAL;
+        return BAD;
+    }
+
+    static String levelName(int level) {
+        return level == GOOD ? "良好" : level == NORMAL ? "普通" : level == BAD ? "不良" : "未知";
+    }
+
+    static int levelColor(int level) {
+        return level == GOOD ? R.color.nature : level == NORMAL ? R.color.q3 : level == BAD ? R.color.error : R.color.text_secondary;
+    }
+
+    /** 首頁最上方的一行狀態 */
+    static View statusBar(Activity a) {
+        int lv = level(a);
+        int d = daysSinceLast(a);
+        LinearLayout card = Ui.card(a);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12));
+        TextView chip = Ui.text(a, levelName(lv), 14, R.color.white, true);
+        chip.setPadding(Ui.dp(a, 12), Ui.dp(a, 4), Ui.dp(a, 12), Ui.dp(a, 4));
+        chip.setBackground(Ui.round(Ui.color(a, levelColor(lv)), Ui.dp(a, 14)));
+        TextView label = Ui.text(a, "身心狀態", 14, R.color.text_secondary, true);
+        label.setPadding(0, 0, Ui.dp(a, 10), 0);
+        card.addView(label);
+        card.addView(chip);
+        String detail = lv == NONE ? "還沒有接觸大自然的打卡紀錄"
+                : d == 0 ? "今天接觸過大自然 🌿"
+                : d + " 天沒有接觸大自然";
+        TextView t = Ui.text(a, detail, 14, R.color.text_primary, false);
+        t.setPadding(Ui.dp(a, 10), 0, 0, 0);
+        card.addView(t, Ui.weight1());
+        card.addView(Ui.text(a, "›", 18, R.color.text_secondary, false));
+        card.setForeground(Ui.selectable(a));
+        card.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, SettingsActivity.class)));
+        return card;
+    }
+
+    /** 狀態「不良」時，每天第一次打開 App 跳一次提醒 */
+    static void maybeWarn(Activity a, Runnable after) {
+        if (level(a) != BAD) return;
+        android.content.SharedPreferences sp = a.getSharedPreferences("nature", Context.MODE_PRIVATE);
+        String today = todayKey();
+        if (today.equals(sp.getString("warned", ""))) return;
+        sp.edit().putString("warned", today).apply();
+        int d = daysSinceLast(a);
+        long n = next(a);
+        String msg = "你已經 " + d + " 天沒有接觸大自然了。\n身心狀態目前是「不良」，找個時間出門走走、曬曬太陽吧。"
+                + (n > 0 ? "\n\n" + nextLabel(a) : "\n\n還沒排下次出門的日期。");
+        new android.app.AlertDialog.Builder(a)
+                .setTitle("🌿 身心狀態：不良")
+                .setMessage(msg)
+                .setPositiveButton("今天去了，打卡", (x, w) -> {
+                    toggleToday(a);
+                    if (after != null) after.run();
+                })
+                .setNeutralButton("排下次出門日期", (x, w) -> pickNext(a, after))
+                .setNegativeButton("我知道了", null)
+                .show();
+    }
+
     // ------------------------------------------------------------------ 畫面元件
 
     /** 一個日期格子：去過的日子實心圓、今天顯示「今」 */
